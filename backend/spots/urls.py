@@ -1,2 +1,7 @@
-# Add feature routes after agreeing on the API contract.
-urlpatterns = []
+from django.urls import path
+
+from .views import SpotReviewsView
+
+urlpatterns = [
+    path("<int:spot_id>/reviews/", SpotReviewsView.as_view(), name="spot-reviews"),
+]

@@ -21,7 +21,7 @@ Django admin is available separately at `/admin/` and uses Django session authen
 
 ## Reserved feature prefixes
 
-These URL includes define feature ownership. Accounts implements signup/login, retained Google routes, and `me/`; moderation implements the account actions below; other feature endpoints remain pending:
+These URL includes define feature ownership. Accounts implements signup/login, retained Google routes, and `me/`; spots implements spot reviews; moderation implements the account actions below; other feature endpoints remain pending:
 
 | Prefix | Owner app | Scope |
 | --- | --- | --- |
@@ -235,6 +235,88 @@ truth. Existing authentication and ownership rules apply.
 The frontend's existing multiline field is labeled "Study preferences"
 and continues to use the same `study_preferences` key in `getProfile()` and
 `updateProfile()`. It uses the authenticated profile adapter; saved changes persist in the backend.
+
+## Spot reviews
+
+Both routes require an authenticated, active, unrestricted user (same rules
+as `/accounts/me/`). `<spot_id>` is the spot's integer ID; an unknown spot
+returns 404 for both methods, checked after authentication and before body
+validation.
+
+### GET `/spots/<spot_id>/reviews/`
+
+Lists the spot's reviews, newest first (`created_at`, then `id`, descending).
+Paginated with the DRF defaults (`count`, `next`, `previous`, `results`; 20 per
+page; `?page=2` for the next page). `summary` is added to every page and
+covers **all** of the spot's reviews, not only the current page. HTTP 200:
+
+```json
+{
+  "count": 2,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 12,
+      "spot": 3,
+      "author": {"username": "scotty", "first_name": "Scotty", "last_name": "Highlander"},
+      "rating": 5,
+      "comment": "Group rooms on the 2nd floor are great.",
+      "created_at": "2026-11-27T18:04:11.532Z",
+      "updated_at": "2026-11-27T18:04:11.532Z"
+    }
+  ],
+  "summary": {
+    "review_count": 2,
+    "average_rating": 4.0,
+    "rating_counts": {"1": 0, "2": 0, "3": 1, "4": 0, "5": 1}
+  }
+}
+```
+
+`average_rating` is rounded to two decimals and is `null` when the spot has no
+reviews. `rating_counts` always has all five keys. `author` exposes only the
+username and first/last name; first and last name may be empty strings.
+
+`my_review` is the caller's own review of this spot in the list item format, or
+`null` if they have not reviewed it. It is included on every page regardless of
+which page the review appears on, so clients can prefill an edit form. (Omitted
+from the example above for brevity.)
+
+### POST `/spots/<spot_id>/reviews/`
+
+Saves the caller's review. **Each user has at most one review per spot**
+(database unique constraint on spot + author). The first POST creates it and
+returns HTTP 201; any later POST replaces that review's `rating` and `comment`
+and returns HTTP 200 with the same `id`. `created_at` is kept; `updated_at`
+changes. The body is a full replacement: omitting `comment` on an update clears
+it. An invalid update returns 400 and leaves the existing review unchanged.
+Concurrent first POSTs by the same user result in one review. Request (JSON only):
+
+```json
+{"rating": 4, "comment": "Quiet after 6pm."}
+```
+
+| Field | Rules |
+| --- | --- |
+| `rating` | Required. JSON integer 1–5. Booleans, strings (`"5"`), floats (`4.5`, `4.0`), and null are rejected. |
+| `comment` | Optional; defaults to `""`. String up to 1000 characters after trimming leading/trailing whitespace. Null and non-strings are rejected. |
+
+HTTP 201 or 200 returns the saved review in the list item format. The author is
+always the caller and the spot always comes from the URL; sending `author`,
+`spot`, `id`, `created_at`, `updated_at`, or any unknown field returns 400 with
+that field's error. Deleting a review is not implemented.
+
+| Status | Meaning |
+| --- | --- |
+| 200 | List returned, or the caller's existing review was updated. |
+| 201 | The caller's first review of this spot was created. |
+| 400 | Field validation errors (`{"rating": ["..."]}`), non-object body, or malformed JSON (`detail`). |
+| 401 | Missing, invalid, or expired credentials. |
+| 403 | Disabled/restricted account, or session-authenticated POST without valid CSRF. |
+| 404 | Spot does not exist. |
+| 405 | Unsupported method (PUT, PATCH, DELETE). |
+| 415 | Request body is not JSON. |
 
 ## Admin account moderation
 

@@ -107,6 +107,7 @@ class Review(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(condition=Q(rating__gte=1, rating__lte=5), name="review_rating_range"),
+            models.UniqueConstraint(fields=["spot", "author"], name="unique_spot_review_author"),
         ]
 
 

@@ -86,7 +86,11 @@ Table Review {
   created_at timestamp [not null]
   updated_at timestamp [not null]
 
-  Note: 'Whether to enforce one review per user per spot is pending; no unique pair is assumed.'
+  indexes {
+    (spot_id, author_id) [unique]
+  }
+
+  Note: 'One review per user per spot; a repeat review replaces the existing one.'
 }
 
 Table Favorite {
