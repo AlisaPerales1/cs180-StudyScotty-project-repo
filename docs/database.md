@@ -50,7 +50,8 @@ Use the SSL configuration required by your provider, then run the same migration
 
 ## Database constraints
 
-- Unique username and course code; one profile per user; unique user/course, user/favorite-spot, and session/RSVP-user pairs.
+- Unique username and course code; one profile per user; unique user/course, user/favorite-spot, spot/review-author, and session/RSVP-user pairs.
+- One review per user per spot (`unique_spot_review_author`, migration `spots.0002`). A repeat review through the API replaces the existing one. The migration first deletes older duplicates, keeping each user's most recently updated review per spot; reversing it drops the constraint but cannot restore deleted duplicates.
 - Latitude between -90 and 90; longitude between -180 and 180; review ratings between 1 and 5.
 - Enumerated noise, hours, busyness, session, RSVP, check-in, and abuse-report values are enforced by database checks as well as model choices.
 - Opening weekdays are 0=Monday through 6=Sunday. Same-day intervals must end after opening; next-day intervals end at or before the opening clock time. Equal clock times plus `closes_next_day=true` represents 24 hours. Multiple intervals per weekday are allowed; overlap detection and holiday exceptions are not implemented.
@@ -122,12 +123,11 @@ Apply the new table with `python manage.py migrate` from `backend/`.
 
 `SessionCheckIn.clean()` rejects a linked report whose spot or reporter differs from the session spot or check-in user. Django admin calls model validation. Ordinary `save()`, `objects.create()`, bulk operations, and queryset updates do not automatically run `full_clean()`; future write services must validate and transact linked records together, including locking if they can be edited concurrently. Do not treat this cross-table check as a database constraint.
 
-Most domain models remain storage scaffolds; the profile and admin account actions have feature endpoints. GPS proximity, check-in authorization/windows, atomic RSVP capacity enforcement, email verification/reset on email changes, local reminder scheduling, no-show expiration, and automatic report-triggered moderation blocks still require feature services. No background process changes session states merely because time passes.
+Most domain models remain storage scaffolds; the profile, admin account actions, and spot reviews (list/create) have feature endpoints. GPS proximity, check-in authorization/windows, atomic RSVP capacity enforcement, email verification/reset on email changes, local reminder scheduling, no-show expiration, and automatic report-triggered moderation blocks still require feature services. No background process changes session states merely because time passes.
 
 ## Decisions still pending
 
 - UCR ownership verification and remediation of blank emails on existing accounts; mobile email login and nonblank case-insensitive email uniqueness are implemented.
-- Whether reviews are limited to one per user per spot; no such unique constraint is currently imposed.
 - One-hour versus two-hour busyness freshness; callers must specify expiry.
 - Whether the one-active/upcoming-session limit applies to creation, participation, or both.
 - Whether the creator consumes an RSVP/capacity slot; session transitions, duplicate check-ins, and cancellation/rejoin policies.

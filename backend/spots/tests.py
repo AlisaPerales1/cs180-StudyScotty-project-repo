@@ -33,15 +33,30 @@ class SpotIntegrityTests(DomainTestCase):
         Favorite.objects.create(user=self.member, spot=self.spot)
         self.assert_database_rejects(lambda: Favorite.objects.create(user=self.member, spot=self.spot))
 
-    def test_review_rating_bounds_and_pending_uniqueness_policy(self):
-        for rating in [1, 5]:
-            Review.objects.create(spot=self.spot, author=self.member, rating=rating)
+    def test_review_rating_bounds(self):
+        for author, rating in [(self.member, 1), (self.user, 5)]:
+            Review.objects.create(spot=self.spot, author=author, rating=rating)
+        other_spot = Spot.objects.create(
+            creator=self.user, name="Courtyard", latitude="33.975000", longitude="-117.326000",
+        )
         for rating in [0, 6]:
             with self.subTest(rating=rating):
                 self.assert_database_rejects(
-                    lambda: Review.objects.create(spot=self.spot, author=self.member, rating=rating),
+                    lambda: Review.objects.create(spot=other_spot, author=self.member, rating=rating),
                 )
         self.assertEqual(self.spot.reviews.count(), 2)
+
+    def test_one_review_per_author_per_spot(self):
+        Review.objects.create(spot=self.spot, author=self.member, rating=4)
+        self.assert_database_rejects(
+            lambda: Review.objects.create(spot=self.spot, author=self.member, rating=2),
+        )
+        other_spot = Spot.objects.create(
+            creator=self.user, name="Courtyard", latitude="33.975000", longitude="-117.326000",
+        )
+        Review.objects.create(spot=other_spot, author=self.member, rating=2)
+        Review.objects.create(spot=self.spot, author=self.user, rating=5)
+        self.assertEqual(Review.objects.count(), 3)
 
     def test_opening_hours_support_daytime_and_overnight(self):
         for opens, closes, next_day in [(9, 17, False), (22, 2, True), (0, 0, True)]:
