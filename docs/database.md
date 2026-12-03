@@ -9,7 +9,7 @@ The backend implements the 15 domain tables in the supplied [ERD](erd.dbml), plu
 | accounts | User, UserProfile, Course, UserCourse, GoogleIdentity | One profile and Google identity per user; unique user/course membership |
 | spots | Spot, SpotPhoto, OpeningHours, Review, Favorite, BusynessReport | Spot creator, photo uploader, review author, favorites, and busyness reporter |
 | study_sessions | StudySession, RSVP, SessionCheckIn | Session creator/spot/course; unique session/user RSVP; optional check-in busyness report |
-| moderation | AbuseReport, SessionCreationRestriction, AccountModerationAction | Session reports, reporters/reviewers, creation restrictions, and account action history |
+| moderation | AbuseReport, SessionCreationRestriction, AccountModerationAction | User/session reports, reporters/reviewers, creation restrictions, and report-linked account history |
 
 All relationships to users use `settings.AUTH_USER_MODEL`. Django's built-in auth, group, permission, admin, and login-session tables also exist. They are omitted from the ERD.
 
@@ -71,7 +71,7 @@ These are conservative implementation defaults for PR review; the source ERD did
 - Photos, opening hours, reviews, favorites, and busyness reports cascade with their spot; favorites also cascade with their user.
 - A StudySession protects its spot and course. RSVPs and check-ins cascade with their session.
 - A check-in protects its linked BusynessReport, preventing removal of an attached report.
-- Abuse reports protect their session, reporter, and reviewer. SessionCreationRestriction protects its user and lifting admin. This preserves moderation records.
+- Abuse reports protect their target session or user, reporter, and reviewer. Report-linked account actions also protect the report. SessionCreationRestriction protects its user and lifting admin. This preserves moderation records.
 
 Use account deactivation instead of casually deleting users with history. There is no automatic retention/deletion job.
 
@@ -89,6 +89,7 @@ reports and from `SessionCreationRestriction`; no report is required to act.
 | `reason` | Required nonblank text for suspend/ban; optional for restore (empty string). API trims and validates strings. |
 | `ends_at` | Required and strictly after `created_at` for suspend; SQL NULL for ban/restore. |
 | `created_at` | Required timezone-aware action instant, server-assigned. |
+| `source_report` | Optional PROTECT FK to AbuseReport; set by report review for user suspensions/bans, null for standalone actions and legacy rows. |
 
 Database checks enforce the action/expiry combination and nonempty reasons for
 restrictive actions. Whitespace trimming and admin authorization are service/API
@@ -102,7 +103,7 @@ is appended by the service and cannot be added, changed, or deleted in Django
 admin; direct SQL/ORM writes remain privileged operations, not database-enforced
 immutability. A replacement suspension appends a new action. Duplicate ban,
 restore of an active account, and suspension with an unchanged effective expiry
-are no-ops without new rows. Suspend of a banned account is rejected.
+are no-ops without new rows for standalone actions. A report review always appends its own linked action, even if the same restriction is already in effect; re-reviewing a report is rejected. Suspend of a banned account is rejected.
 
 `User.is_active` is intentionally independent: moderation actions never change
 it, and restoration cannot undo an unrelated manual disabling. Protected API
@@ -119,11 +120,25 @@ cancellation and related lifecycle policy remain unresolved.
 
 Apply the new table with `python manage.py migrate` from `backend/`.
 
+## Persistent abuse reports (report-system PR)
+
+These schema extensions and behavior choices are submitted for PR review; they do not settle the unrelated session lifecycle/RSVP decisions. Migration `moderation.0003` preserves existing session reports, review fields, and account history, then adds nullable user targets and optional audit linkage. Legacy reviews retain blank action/note fields and null report linkage.
+
+`AbuseReport` targets **exactly one** of `session` and `target_user`, enforced by `abuse_exactly_one_target`. Both nullable FKs use PROTECT. `reporter` is required and assigned from authenticated credentials. `reason` is required (100 characters); `details` is optional (API maximum 2000). User self-reports are rejected by the API. Session reports accept existing non-cancelled sessions, including past sessions for retrospective incidents. Duplicate submissions are separate reports, with no automatic punishment or raw-count threshold.
+
+Reports start `pending`. Staff may transition once to `dismissed` (dismiss) or `reviewed` (resolve without restriction, suspend, ban, or cancel_session). A required review note (API maximum 2000), `review_action`, `reviewed_by`, and `reviewed_at` record the decision. Reviewer/time pairing and status checks remain enforced in the database. Old review records need not have an action/note; new review metadata is service-enforced. Report logs and account history are read-only in Django admin. No report delete/update endpoint or automatic retention job exists.
+
+Report review locks the report row and commits the decision and side effect in one transaction. A concurrent/duplicate review returns 409. Account restrictions reuse target-user locking and permission/expiry rules; their `source_report` must target the same user. Staff and superusers cannot be punished through reports. A user report may still be dismissed or resolved without punishment.
+
+Session cancellation locks the target session and permits only `upcoming`/`in_progress` → `cancelled`. It stores the code `admin_report` in the existing short `cancellation_reason`; the full reason, acting admin, time, and target remain on the reviewed report. Sessions, other pending reports, RSVPs, and check-ins are preserved. Existing RSVP/check-in models have no implemented participation APIs to update; future such APIs must reject cancelled sessions, and reminder cancellation integration remains separate work. Cancellation does not suspend the host. Read-only target listings use real users/sessions; ordinary users see usernames only, while staff account search includes email, moderation state, and counts across all report statuses. Session reports count as submitted but do not count as received user reports against a host.
+
+PostgreSQL row locks serialize competing reviews and session/account changes. SQLite has no row locks and may return a database-locked error under simultaneous writes; no PostgreSQL concurrency guarantee is claimed for SQLite.
+
 ## Validation and feature boundaries
 
 `SessionCheckIn.clean()` rejects a linked report whose spot or reporter differs from the session spot or check-in user. Django admin calls model validation. Ordinary `save()`, `objects.create()`, bulk operations, and queryset updates do not automatically run `full_clean()`; future write services must validate and transact linked records together, including locking if they can be edited concurrently. Do not treat this cross-table check as a database constraint.
 
-Most domain models remain storage scaffolds; the profile, admin account actions, and spot reviews, favorites, busyness reports, and read-only hours have feature endpoints. The shared GPS proximity check is `common/proximity.py`; busyness reports use it, and the endpoint sets `expires_at` one hour after the report. Session check-in authorization/windows, atomic RSVP capacity enforcement, email verification/reset on email changes, local reminder scheduling, no-show expiration, and automatic report-triggered moderation blocks still require feature services. No background process changes session states merely because time passes.
+Some domain models remain storage scaffolds; profile, admin account actions, report submission/review, read-only reporting target sessions, and spot reviews, favorites, busyness reports, and read-only hours have feature endpoints. The shared GPS proximity check is `common/proximity.py`; busyness reports use it, and the endpoint sets `expires_at` one hour after the report. Session check-in authorization/windows, atomic RSVP capacity enforcement, email verification/reset on email changes, local reminder scheduling, no-show expiration, and automatic report-triggered moderation blocks still require feature services. No background process changes session states merely because time passes.
 
 ## Decisions still pending
 

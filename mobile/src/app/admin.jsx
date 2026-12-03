@@ -1,7 +1,9 @@
 import { Link } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { getModerationAccounts, moderateAccount } from '../api/moderation';
+import { moderateAccount } from '../api/moderation';
+import AdminGate from '../components/AdminGate';
+import usePagedResource from '../hooks/usePagedResource';
 import ActionButton from '../components/ActionButton';
 import Screen from '../components/Screen';
 
@@ -14,8 +16,11 @@ function suspensionExpiry(hours) {
 }
 
 export default function AdminScreen() {
-  const [accounts, setAccounts] = useState(/** @type {import('../api/moderation').DemoAccount[] | null} */ (null));
-  const [selectedId, setSelectedId] = useState(42);
+  return <AdminGate><AccountModeration /></AdminGate>;
+}
+
+function AccountModeration() {
+  const [selectedId, setSelectedId] = useState(/** @type {number | null} */ (null));
   const [query, setQuery] = useState('');
   const [reason, setReason] = useState('');
   const [hours, setHours] = useState(24);
@@ -23,14 +28,12 @@ export default function AdminScreen() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
 
-  useEffect(() => {
-    getModerationAccounts().then(setAccounts);
-  }, []);
+  const [search, setSearch] = useState('');
+  const accounts = usePagedResource(`moderation/users/?search=${encodeURIComponent(search)}`,
+    /** @type {import('../api/moderation').ModerationAccount[]} */ ([]));
 
-  const selected = accounts?.find((account) => account.user_id === selectedId);
-  const search = query.trim().toLowerCase();
-  const visible = accounts?.filter((account) =>
-    `${account.username} ${account.email} ${account.user_id}`.toLowerCase().includes(search));
+  const selected = accounts.items.find((account) => account.user_id === selectedId);
+  const visible = accounts.items;
 
   /** @param {import('../api/moderation').AccountAction} action */
   function prepare(action) {
@@ -50,8 +53,8 @@ export default function AdminScreen() {
         reason: reason.trim(),
         ...(pending === 'suspend' ? { ends_at: suspensionExpiry(hours) } : {}),
       });
-      setAccounts((current) => current.map((account) => account.user_id === result.user_id ? { ...account, ...result } : account));
-      setMessage(`Demo update: @${selected.username} is now ${result.state}.`);
+      accounts.refresh();
+      setMessage(`@${selected.username} is now ${result.state}.`);
       setReason('');
       setPending(null);
     } catch (error) {
@@ -65,14 +68,16 @@ export default function AdminScreen() {
     <Screen title="Account moderation" subtitle="Manage access to StudyScotty.">
       <Link href="/admin-reports" style={styles.status}>View user and session reports</Link>
       <View style={styles.notice}>
-        <Text style={styles.heading}>Admin demo · Mock data</Text>
-        <Text style={styles.muted}>Changes affect sample accounts only and reset on app reload. Admin sign-in is not connected.</Text>
+        <Text style={styles.heading}>Staff account moderation</Text>
+        <Text style={styles.muted}>Actions apply to real accounts and are retained in the audit history. Django-disabled accounts require a separate administrator action.</Text>
       </View>
       <View style={styles.card}>
         <Text style={styles.heading}>Select an account</Text>
         <TextInput accessibilityLabel="Search accounts" placeholder="Search name, email, or ID" value={query}
           onChangeText={setQuery} autoCapitalize="none" style={styles.input} editable={!pending && !saving} />
-        {!accounts ? <ActivityIndicator accessibilityLabel="Loading demo accounts" /> : null}
+        <ActionButton title="Search accounts" variant="secondary" disabled={!!pending || saving} onPress={() => { setSearch(query.trim()); setSelectedId(null); accounts.refresh(); }} />
+        {accounts.loading ? <ActivityIndicator accessibilityLabel="Loading accounts" /> : null}
+        {accounts.error ? <Text accessibilityRole="alert">{accounts.error}</Text> : null}
         {visible?.length === 0 ? <Text style={styles.muted}>No accounts found.</Text> : null}
         {visible?.map((account) => (
           <Pressable key={account.user_id} accessibilityRole="button"
@@ -88,6 +93,7 @@ export default function AdminScreen() {
           </Pressable>
         ))}
       </View>
+      {accounts.hasMore ? <ActionButton title="More accounts" onPress={accounts.loadMore} disabled={accounts.loading || !!pending || saving} /> : null}
       {selected ? (
         <View style={styles.card}>
           <Text style={styles.heading}>Manage @{selected.username}</Text>
@@ -119,9 +125,10 @@ export default function AdminScreen() {
             </View>
           ) : (
             <>
-              <ActionButton title="Suspend account" onPress={() => prepare('suspend')} disabled={selected.state === 'banned'} />
-              <ActionButton title="Ban account" variant="secondary" onPress={() => prepare('ban')} disabled={selected.state === 'banned'} />
-              <ActionButton title="Restore access" variant="secondary" onPress={() => prepare('restore')} disabled={selected.state === 'active'} />
+              {selected.is_staff ? <Text>Staff accounts cannot be restricted here.</Text> : null}
+              <ActionButton title="Suspend account" onPress={() => prepare('suspend')} disabled={selected.is_staff || selected.state === 'banned'} />
+              <ActionButton title="Ban account" variant="secondary" onPress={() => prepare('ban')} disabled={selected.is_staff || selected.state === 'banned'} />
+              <ActionButton title="Restore access" variant="secondary" onPress={() => prepare('restore')} disabled={selected.is_staff || selected.state === 'active'} />
               {selected.state === 'banned' ? <Text style={styles.muted}>Restore access before applying a suspension.</Text> : null}
             </>
           )}

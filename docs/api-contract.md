@@ -28,7 +28,7 @@ These URL includes define feature ownership. Accounts implements signup/login, r
 | `/accounts/` | accounts | Registration, login, UCR verification, profile, courses |
 | `/spots/` | spots | Spots, photos, hours, reviews, favorites, busyness |
 | `/study-sessions/` | study_sessions | Sessions, RSVPs, attendance |
-| `/moderation/` | moderation | Account actions; abuse reports and creation restrictions remain pending |
+| `/moderation/` | moderation | Account actions, persistent abuse reports/review, and report-target lookup; creation restrictions remain pending |
 
 ## Contract work before feature implementation
 
@@ -435,8 +435,7 @@ in-memory mocks; they use these field names so they can switch to these routes.
 
 ## Admin account moderation
 
-These endpoints are implemented independently of report submission and mobile
-signup/login. Admin means an authenticated user with `is_staff=true`,
+These endpoints support standalone account actions; report review can also invoke suspend/ban and link their history to a report. Admin means an authenticated user with `is_staff=true`,
 `is_active=true`, and no effective account restriction. Developers assign staff
 access out of band; these endpoints never grant privileges. A superuser must
 also have `is_staff=true`. No extra moderator group is required.
@@ -511,5 +510,95 @@ accessible. Views that override permissions must retain this check when they
 require unrestricted accounts; JWT login checks account state before issuing tokens. Refresh is deferred; any future refresh endpoint must repeat that check.
 These actions do not implement login, credential revocation, or an appeal API.
 
-The audit history is read-only in Django admin. The report queue, report review
-endpoints, and moderation history API remain future work.
+The audit history is read-only in Django admin. Report review and its linked audit action are described below; a general account-history API remains future work.
+
+
+## Persistent user and session reports
+
+This extension is proposed in the report-system PR for schema/interface review. Paths below are relative to `/api/v1/moderation/`. All routes require an active, unrestricted authenticated account. JWT bearer, session, and development basic authentication work as above. Staff-only routes additionally require current `is_staff=true`; a client role flag never authorizes access. Writes accept JSON only and session-authenticated writes require CSRF.
+
+### Access and real reporting targets
+
+| Method/path | Permission | Response (200) |
+| --- | --- | --- |
+| GET `access/` | Member | `{"user_id": 42, "username": "scotty", "is_staff": false}` for the caller. |
+| GET `report-targets/users/?search=river` | Member | Paginated `{id, username}` records; case-insensitive username substring, excludes the caller. No email or report data. Empty search lists available usernames. |
+| GET `report-targets/sessions/` | Member | Paginated real sessions ordered by starts_at/id descending; includes cancelled/past sessions so their state remains visible. |
+| GET `report-targets/sessions/{id}/` | Member | One session, same format as list item; 404 if absent. |
+| GET `users/?search=river` | Staff | Paginated account search by username/email substring or exact numeric ID; username/id ascending. |
+
+All lists use `{count, next, previous, results}`, page size 20 and `?page=2`; clients retain filters when requesting later pages. Sessions expose only reporting context, not attendance/member lists. No session creation, RSVP, or check-in API is introduced here. Session item:
+
+```json
+{"id": 101, "title": "CS 180 at Rivera Library", "host_username": "river", "status": "upcoming", "starts_at": "2026-12-03T18:00:00Z", "ends_at": "2026-12-03T19:00:00Z", "cancellation_reason": ""}
+```
+
+Staff account item:
+
+```json
+{"user_id": 43, "username": "river", "email": "river@ucr.edu", "state": "active", "ends_at": null, "is_staff": false, "is_active": true, "submitted_count": 2, "received_count": 1}
+```
+
+Counts span all statuses. Submitted includes user/session reports; received includes direct user targets only, never reports against sessions hosted by that user. Counts indicate submissions, not confirmed violations.
+
+### POST `reports/`
+
+Member submission. Required `target_type` (`user` or `session`), positive integer `target_id`, and nonblank string `reason` (max 100); optional string `details` (max 2000, defaults to empty). Strings are trimmed. Self-reports, missing users, unknown sessions, and cancelled sessions are rejected. Existing non-cancelled past sessions may be reported. Reporter, status, review metadata, and timestamps are server assigned; unknown/client-supplied fields are rejected. Repeated submissions create separate pending reports; there is no automatic punishment.
+
+```json
+{"target_type": "user", "target_id": 43, "reason": "Harassment", "details": "Repeated insulting messages."}
+```
+
+HTTP 201:
+
+```json
+{"id": 7, "status": "pending", "created_at": "2026-12-02T18:00:00Z"}
+```
+
+### GET `reports/` and GET `reports/{id}/`
+
+Staff-only log and detail. The list is paginated, newest first (`created_at`, `id` descending). Optional filters: `status=pending|reviewed|dismissed` and `target_type=user|session`; invalid filter values return 400. Detail returns one item or 404. Item:
+
+```json
+{
+  "id": 7, "reporter_id": 42, "reporter_username": "scotty",
+  "target_type": "user", "target_id": 43, "target_name": "@river", "session_status": null,
+  "reason": "Harassment", "details": "Repeated insulting messages.",
+  "status": "reviewed", "created_at": "2026-12-02T18:00:00Z",
+  "reviewed_at": "2026-12-02T18:10:00Z", "reviewed_by": "moderator",
+  "review_action": "ban", "review_note": "Reviewed supporting evidence.", "account_action_id": 9
+}
+```
+
+Session targets use a course/spot title and their current `session_status`. Names reflect current records. Pending reviews have null reviewer/time/action link and empty action/note. Legacy reviewed records may have empty action/note and no account action link. Only staff can read these private details, including reporter identity.
+
+### POST `reports/{id}/review/`
+
+Staff only. Required `action` and nonblank string `note` (max 2000); `ends_at` is required only for `suspend` and must be a future ISO 8601 datetime, using the account-action expiry rules. Unknown fields, invalid action/target combinations, and other expiry fields return 400.
+
+| Action | Target | Result |
+| --- | --- | --- |
+| `dismiss` | User or session | pending → dismissed; no restriction. |
+| `resolve` | User or session | pending → reviewed; record a decision without restriction. |
+| `suspend` / `ban` | User | pending → reviewed; apply account restriction and store a linked audit action. Same protected-target rules as standalone actions (no self/staff/superuser punishment). |
+| `cancel_session` | Session | pending → reviewed; upcoming/in_progress session → cancelled. Other states return 409. |
+
+```json
+{"action": "suspend", "note": "Reviewed supporting evidence.", "ends_at": "2026-12-04T18:00:00Z"}
+```
+
+HTTP 200 returns the updated staff report item. The report lock and account/session side effect commit atomically; a failure leaves both unchanged. Each report is reviewed once; repeated/concurrent review returns 409, including an identical retry. Refresh the log to inspect the saved decision after uncertain network results. Distinct reports may apply the same account restriction and each retains its own action link; standalone duplicate-action no-op rules remain unchanged.
+
+Cancellation preserves the session, other pending reports, RSVPs, and check-ins. The short session cancellation code is `admin_report`; the reviewed report retains the full reason, actor, and time. Other reports require independent review. Cancelling a session does not restrict the host. RSVP/check-in/reminder cancellation integration remains outside this feature. Read-only session listings reflect cancellation on reload/focus/refresh.
+
+| Status | Meaning |
+| --- | --- |
+| 200 / 201 | Read/review succeeded, or report created. |
+| 400 | Invalid fields, missing/unavailable submission target, self-report, or invalid list filter. Field errors use arrays; malformed JSON/non-object bodies use `detail` or `non_field_errors`. |
+| 401 | Missing/invalid/expired authentication. |
+| 403 | Inactive/restricted account, nonstaff access to logs/account directory/review, protected punishment target, or missing session CSRF. |
+| 404 | Report/session detail absent, invalid page, or target removed during submission. |
+| 409 | Already reviewed, non-cancellable session, or suspend of a banned user. |
+| 405 / 415 | Unsupported method / non-JSON write. |
+
+No report edit/delete/reopen endpoint is provided. Retention schedules and automatic restriction thresholds remain unresolved; there are no automatic report-driven punishments.

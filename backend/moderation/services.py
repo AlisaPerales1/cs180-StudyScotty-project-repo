@@ -24,7 +24,7 @@ def account_state(user, *, at=None):
 
 
 @transaction.atomic
-def moderate_account(*, actor, user_id, action, reason="", ends_at=None):
+def moderate_account(*, actor, user_id, action, reason="", ends_at=None, source_report=None):
     # Re-read authority and lock the target: all endpoint transitions serialize
     # on this user row on databases supporting SELECT FOR UPDATE (PostgreSQL).
     actor = get_user_model().objects.get(pk=actor.pk)
@@ -53,10 +53,12 @@ def moderate_account(*, actor, user_id, action, reason="", ends_at=None):
         or (action == actions.RESTORE and state == "active")
         or (action == actions.SUSPEND and state == "suspended" and current_end == ends_at)
     )
-    if not unchanged:
+    if source_report is not None and source_report.target_user_id != user.pk:
+        raise ValidationError({"report": ["The report must target this user."]})
+    if not unchanged or source_report is not None:
         AccountModerationAction.objects.create(
             user=user, performed_by=actor, action=action, reason=reason,
-            ends_at=ends_at, created_at=now,
+            ends_at=ends_at, created_at=now, source_report=source_report,
         )
     state, expiry = account_state(user)
     return {"user_id": user.pk, "state": state, "ends_at": expiry}

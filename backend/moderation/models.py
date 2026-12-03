@@ -24,6 +24,10 @@ class AccountModerationAction(models.Model):
     reason = models.TextField(blank=True)
     ends_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
+    source_report = models.ForeignKey(
+        "AbuseReport", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="account_actions",
+    )
 
     class Meta:
         ordering = ["-created_at", "-id"]
@@ -49,7 +53,21 @@ class AbuseReport(models.Model):
         REVIEWED = "reviewed", "Reviewed"
         DISMISSED = "dismissed", "Dismissed"
 
-    session = models.ForeignKey("study_sessions.StudySession", on_delete=models.PROTECT, related_name="abuse_reports")
+    class ReviewAction(models.TextChoices):
+        DISMISS = "dismiss", "Dismiss"
+        RESOLVE = "resolve", "Resolve without restriction"
+        SUSPEND = "suspend", "Suspend"
+        BAN = "ban", "Ban"
+        CANCEL_SESSION = "cancel_session", "Cancel session"
+
+    session = models.ForeignKey(
+        "study_sessions.StudySession", on_delete=models.PROTECT,
+        null=True, blank=True, related_name="abuse_reports",
+    )
+    target_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        null=True, blank=True, related_name="received_abuse_reports",
+    )
     reporter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="abuse_reports")
     reason = models.CharField(max_length=100)
     details = models.TextField(blank=True)
@@ -59,10 +77,22 @@ class AbuseReport(models.Model):
         null=True, blank=True, related_name="reviewed_abuse_reports",
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_action = models.CharField(max_length=20, choices=ReviewAction, blank=True)
+    review_note = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        ordering = ["-created_at", "-id"]
         constraints = [
+            models.CheckConstraint(
+                condition=Q(review_action__in=["", "dismiss", "resolve", "suspend", "ban", "cancel_session"]),
+                name="abuse_review_action_valid",
+            ),
+            models.CheckConstraint(
+                condition=(Q(session__isnull=False, target_user__isnull=True)
+                           | Q(session__isnull=True, target_user__isnull=False)),
+                name="abuse_exactly_one_target",
+            ),
             models.CheckConstraint(condition=Q(status__in=["pending", "reviewed", "dismissed"]), name="abuse_status_valid"),
             models.CheckConstraint(
                 condition=(Q(reviewed_by__isnull=True, reviewed_at__isnull=True)

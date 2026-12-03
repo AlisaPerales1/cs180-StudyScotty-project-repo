@@ -11,6 +11,7 @@ jest.mock('expo-status-bar', () => ({
   StatusBar: () => null,
 }));
 jest.mock('../api/tokenStorage', () => ({ getAccessToken: jest.fn().mockResolvedValue(null) }));
+jest.mock('../api/moderation', () => ({ getModerationAccess: jest.fn().mockResolvedValue({ is_staff: true }) }));
 
 const Placeholder = () => <Text>Private screen</Text>;
 

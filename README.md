@@ -50,8 +50,9 @@ Scan the QR code with Expo Go, or use `npm run ios` / `npm run android` with a s
 
 Sign up with a username, UCR email, and strong password, then log in. Signup does
 not verify email ownership; that policy is still pending. Discover shows a UCR
-campus map. Profile loads/saves your real account and provides logout; spots,
-favorites, study circles, and Admin demo still use their existing mock adapters.
+campus map. Profile loads/saves your real account and provides logout; spots
+and favorites still use their existing mock adapters. Study Circles lists real
+backend sessions; reporting and Admin use authenticated backend APIs.
 Profile also checks backend health and offers retry.
 
 `npm start` explicitly targets Expo Go. Google Sign-In/linking entry points are
@@ -66,11 +67,13 @@ tokens use SecureStore; browser tokens reset on reload. Migration `0004` stops i
 existing nonblank emails collide case-insensitively; resolve those accounts
 explicitly before retrying migrations (see [database notes](docs/database.md)).
 
-The **Admin demo** tab provides mock account search, suspension (1 hour, 24 hours, or 7 days), banning, and restoration with confirmation. Select a sample account, enter a reason, and confirm an action to see its status update. Data is in memory and resets on app reload. The tab is visible for demo purposes; authenticated staff access and backend integration are pending. Mock moderation lives in `mobile/src/api/moderation.js`.
+The **Admin** tab is available to staff accounts. Create an admin with `python manage.py createsuperuser` from `backend/`, or have an existing administrator grant `is_staff` through Django admin. Sign in with that account's email and password. Ordinary accounts cannot read report logs or perform moderation, even through direct API calls.
 
-For the mock reporting flow, open **Profile → Report a user · Demo**, or **Study Circles → Report session**. Reporting as sample user `scotty`, enter a required reason and optional context, then submit. Open **Admin demo → View user and session reports** to see submitted/received counts, filter by target type and pending/reviewed/dismissed status, and open report details. Submitting a report does not change session availability or account access. New submissions appear immediately in the shared in-memory list and reset on app reload.
+For reporting, open **Profile → Report a user**, search/select a real username, enter a reason and optional context, then submit. **Study Circles → Report session** uses real sessions already in the database; session creation is still pending. The authenticated account is always the reporter. Reports and decisions persist across app/server restarts.
 
-For pending session reports, admins can enter a review reason and dismiss the report or confirm session cancellation. Cancellation marks the report reviewed and preserves the session, cancellation actor/time/reason, and all reports. Other reports remain pending. Study Circles shows the cancellation immediately. Submitted counts include both types; received counts include direct user reports only. RSVP/check-in/reminder integration is not implemented. All review/cancellation behavior is provisional mock UI policy; direct user targets and backend API/schema decisions still require agreement because the backend currently uses session-based abuse reports.
+Open **Admin → View user and session reports** to inspect details, submitted/received counts, status/type filters, and additional pages. For any pending report, enter a review reason and dismiss it or resolve without restriction. For user reports, suspend (1 hour, 24 hours, 7 days) or ban with confirmation; the report links to its account audit action. For upcoming/in-progress session reports, confirm cancellation. Cancellation preserves the session, reports, and attendance records; actor, time, and full reason remain in the report log. Return to Study Circles to see the saved cancellation. Account search and standalone suspend/ban/restore also use real records. Reviewed reports cannot be reviewed again; refresh after a concurrent review conflict.
+
+Run `python manage.py migrate` before using reporting. The new user-target/report-audit schema and policies are documented for PR review in `docs/database.md` and `docs/api-contract.md`. Reports never automatically trigger punishment, and report counts are not confirmed violations. RSVP/check-in/reminder cancellation integration and automatic restrictions remain outside this feature.
 
 ### Connect a physical phone
 
