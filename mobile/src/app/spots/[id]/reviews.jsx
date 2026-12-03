@@ -121,7 +121,7 @@ export default function SpotReviewsScreen() {
 
   return (
     <Screen title={spot ? spot.name : 'Reviews'} subtitle="Ratings and reviews from fellow Highlanders.">
-      <Pressable accessibilityRole="link" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
+      <Pressable accessibilityRole="link" onPress={() => (router.canGoBack() ? router.back() : router.replace(`/spots/${spotId}`))}>
         <Text style={styles.link}>‹ Back</Text>
       </Pressable>
 

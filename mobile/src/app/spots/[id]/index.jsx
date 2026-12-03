@@ -155,7 +155,7 @@ export default function SpotDetailScreen() {
 
   return (
     <Screen title={spot ? spot.name : 'Study spot'}>
-      <Pressable accessibilityRole="link" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
+      <Pressable accessibilityRole="link" onPress={() => (router.canGoBack() ? router.back() : router.replace('/discovery'))}>
         <Text style={styles.link}>‹ Back</Text>
       </Pressable>
 

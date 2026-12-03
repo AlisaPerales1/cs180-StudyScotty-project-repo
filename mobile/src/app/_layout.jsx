@@ -41,6 +41,7 @@ export default function RootLayout() {
 
       <Tabs
         id="root"
+        backBehavior="history"
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: '#2463a0',
