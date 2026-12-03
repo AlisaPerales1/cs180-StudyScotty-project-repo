@@ -145,7 +145,6 @@ export default function ProfileScreen() {
       )}
       {message ? <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text> : null}
       <FavoriteSpotsList />
-      <Link href="/report" style={styles.message}>Report a user</Link>
       {GOOGLE_SIGN_IN_ENABLED && (
         <ActionButton title="Link Google Account" onPress={() => router.push('/link-google')} />
       )}
@@ -159,6 +158,7 @@ export default function ProfileScreen() {
         }
       }} />
       <ConnectionStatus />
+      <Link href="/report" style={styles.message}>Report a user</Link>
     </Screen>
   );
 }

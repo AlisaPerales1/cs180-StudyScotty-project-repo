@@ -55,6 +55,14 @@ and favorites still use their existing mock adapters. Study Circles lists real
 backend sessions; reporting and Admin use authenticated backend APIs.
 Profile also checks backend health and offers retry.
 
+Discovery currently displays four sample spots, while ratings/reviews use the
+real backend. For a fresh local database, run `python manage.py seed_demo_spots`
+from `backend/` after migrations and staff-account setup. This creates matching
+spot IDs so reviews can load and be saved. Use `--creator YOUR_USERNAME` to
+choose an existing active owner explicitly. The command requires debug mode,
+preserves existing matching records, and refuses conflicting spot IDs. It does
+not add reviews or copy the mobile fixtures' made-up opening hours.
+
 `npm start` explicitly targets Expo Go. Google Sign-In/linking entry points are
 disabled while preserving their implementation for a follow-up: native plugin,
 iOS/client configuration, and a development build are still required. The backend
