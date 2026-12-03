@@ -23,8 +23,8 @@ export const BUSYNESS_LEVELS = [
 ];
 
 /**
- * How long a report counts as current. The proposal says both one and two
- * hours; this uses one hour until the team decides (see AGENTS.md).
+ * How long a report counts as current: one hour (team decision). Keep in step
+ * with BUSYNESS_REPORT_LIFETIME in backend/spots/services.py.
  */
 export const BUSYNESS_FRESHNESS_MINUTES = 60;
 

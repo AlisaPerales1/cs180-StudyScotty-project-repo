@@ -31,7 +31,7 @@ Mobile app for UCR students to find, post, and rate study spots and join study s
 - Agree on the contract and schema before feature implementation; week one does not require every endpoint to be implemented.
 
 ## Decisions to resolve
-- Choose one busyness expiration period; the proposal currently specifies both one and two hours.
+- Resolved: busyness reports expire after one hour (recorded in `docs/api-contract.md` and `docs/database.md`).
 - Distinguish unknown opening hours from an explicit "always accessible" setting.
 - Decide whether the one-active-or-upcoming-session limit applies to sessions a user creates, joins, or both.
 - Define UCR email ownership verification.

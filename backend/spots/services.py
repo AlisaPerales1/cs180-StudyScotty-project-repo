@@ -7,8 +7,8 @@ from rest_framework import serializers
 from common.proximity import CHECK_IN_RADIUS_METERS, check_proximity
 from .models import BusynessReport
 
-# Provisional: the proposal says both about one and about two hours. One hour
-# matches the mobile app until the team records a decision (see AGENTS.md).
+# Team decision: busyness reports expire one hour after they are made. Keep in
+# step with BUSYNESS_FRESHNESS_MINUTES in mobile/src/lib/busyness.js.
 BUSYNESS_REPORT_LIFETIME = timedelta(hours=1)
 
 

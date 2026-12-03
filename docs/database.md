@@ -56,7 +56,7 @@ Use the SSL configuration required by your provider, then run the same migration
 - Enumerated noise, hours, busyness, session, RSVP, check-in, and abuse-report values are enforced by database checks as well as model choices.
 - Opening weekdays are 0=Monday through 6=Sunday. Same-day intervals must end after opening; next-day intervals end at or before the opening clock time. Equal clock times plus `closes_next_day=true` represents 24 hours. Multiple intervals per weekday are allowed; overlap detection and holiday exceptions are not implemented.
 - Session capacity is positive; session end follows start and is at most two hours later.
-- Busyness expiry follows report time. Expiration must be supplied explicitly; no one-hour/two-hour default is assumed.
+- Busyness expiry follows report time. Reports expire one hour after `reported_at` (team decision). The model has no default, so `expires_at` must be supplied; the busyness endpoint sets it (`BUSYNESS_REPORT_LIFETIME` in `spots/services.py`).
 - Restriction end follows start. Reviewer/time and restriction-lifter/time fields must be filled or empty together.
 - IANA spot timezone validation runs during model validation. With `USE_TZ=true`, Django date/time fields represent timezone-aware instants; opening-hour `time` values are local wall-clock times in the spot timezone.
 
@@ -123,12 +123,11 @@ Apply the new table with `python manage.py migrate` from `backend/`.
 
 `SessionCheckIn.clean()` rejects a linked report whose spot or reporter differs from the session spot or check-in user. Django admin calls model validation. Ordinary `save()`, `objects.create()`, bulk operations, and queryset updates do not automatically run `full_clean()`; future write services must validate and transact linked records together, including locking if they can be edited concurrently. Do not treat this cross-table check as a database constraint.
 
-Most domain models remain storage scaffolds; the profile, admin account actions, and spot reviews, favorites, busyness reports, and read-only hours have feature endpoints. The shared GPS proximity check is `common/proximity.py`; busyness reports use it, and the endpoint sets `expires_at` one hour after the report (provisional, see below). Session check-in authorization/windows, atomic RSVP capacity enforcement, email verification/reset on email changes, local reminder scheduling, no-show expiration, and automatic report-triggered moderation blocks still require feature services. No background process changes session states merely because time passes.
+Most domain models remain storage scaffolds; the profile, admin account actions, and spot reviews, favorites, busyness reports, and read-only hours have feature endpoints. The shared GPS proximity check is `common/proximity.py`; busyness reports use it, and the endpoint sets `expires_at` one hour after the report. Session check-in authorization/windows, atomic RSVP capacity enforcement, email verification/reset on email changes, local reminder scheduling, no-show expiration, and automatic report-triggered moderation blocks still require feature services. No background process changes session states merely because time passes.
 
 ## Decisions still pending
 
 - UCR ownership verification and remediation of blank emails on existing accounts; mobile email login and nonblank case-insensitive email uniqueness are implemented.
-- One-hour versus two-hour busyness freshness. The model still requires an explicit expiry; the busyness endpoint provisionally uses one hour (`spots/services.py`).
 - Whether the one-active/upcoming-session limit applies to creation, participation, or both.
 - Whether the creator consumes an RSVP/capacity slot; session transitions, duplicate check-ins, and cancellation/rejoin policies.
 - Automatic restriction thresholds/duration, moderation retention, photo provider, and any revisions to the conservative deletion policy.
