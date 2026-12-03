@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,15 +11,12 @@ import {
 import { useRouter } from 'expo-router';
 
 import { login, loginWithGoogle } from '../api/auth';
-import {
-  GOOGLE_SIGN_IN_ENABLED,
-  configureGoogleSignIn,
-  signInWithGoogle,
-} from '../api/googleAuth';
+import * as GoogleAuth from '../api/googleAuth';
 import { saveTokens } from '../api/tokenStorage';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const googleButtonRef = useRef(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -28,13 +25,16 @@ export default function LoginScreen() {
 
   const showError = (title, message) => {
     setErrorMessage(`${title}: ${message}`);
-    // React Native Web's Alert.alert is a no-op; inline feedback works everywhere.
-    if (Platform.OS !== 'web') Alert.alert(title, message);
+
+    if (Platform.OS !== 'web') {
+      Alert.alert(title, message);
+    }
   };
 
   // Regular email/password login
   const handleLogin = async () => {
     setErrorMessage('');
+
     if (!email.trim() || !password) {
       showError('Error', 'Please fill in all fields.');
       return;
@@ -56,12 +56,13 @@ export default function LoginScreen() {
         );
       }
 
+      await saveTokens(response.access, response.refresh);
+
       console.log(
         'Login successful for:',
         response.user?.username
       );
 
-      await saveTokens(response.access, response.refresh);
       router.replace('/discovery');
     } catch (error) {
       console.error('Login error:', error);
@@ -75,49 +76,28 @@ export default function LoginScreen() {
     }
   };
 
-  // Google Sign-In with Django backend
-  const handleGoogleLogin = async () => {
+  // Process the Google ID token
+  const handleGoogleCredential = async (idToken) => {
     setErrorMessage('');
-    if (Platform.OS === 'web') {
-      showError(
-        'Not Available',
-        'Google Sign-In for web is coming soon.'
-      );
-      return;
-    }
-
     setLoading(true);
 
     try {
-      // Step 1: Configure Google Sign-In
-      await configureGoogleSignIn();
-
-      // Step 2: Sign in with Google
-      const idToken = await signInWithGoogle();
-
-      if (!idToken) {
-        return;
-      }
-
-      // Step 3: Send Google ID token to Django
       const response = await loginWithGoogle(idToken);
 
-      // Step 4: Verify StudyScotty JWT tokens
       if (!response.access || !response.refresh) {
         throw new Error(
           'The server did not return authentication tokens.'
         );
       }
 
+      await saveTokens(response.access, response.refresh);
+
       console.log(
         'Google login successful for:',
         response.user?.email
       );
 
-      // Step 5: Navigate to Discover
-      await saveTokens(response.access, response.refresh);
       router.replace('/discovery');
-
     } catch (error) {
       console.error('Google Sign-In error:', error);
 
@@ -130,12 +110,77 @@ export default function LoginScreen() {
     }
   };
 
+  // Initialize the Google button on web
+  useEffect(() => {
+    if (
+      Platform.OS !== 'web' ||
+      !GoogleAuth.GOOGLE_SIGN_IN_ENABLED
+    ) {
+      return;
+    }
+
+    let active = true;
+    const container = googleButtonRef.current;
+
+    GoogleAuth.renderGoogleButton(
+      container,
+      (idToken) => {
+        if (active) {
+          handleGoogleCredential(idToken);
+        }
+      },
+      (error) => {
+        if (active) {
+          showError('Google Sign-In Failed', error.message);
+        }
+      }
+    ).catch((error) => {
+      if (active) {
+        showError('Google Sign-In Failed', error.message);
+      }
+    });
+
+    return () => {
+      active = false;
+      container?.replaceChildren();
+    };
+  }, []);
+
+  // Native implementation remains available for future use
+  const handleGoogleLogin = async () => {
+    setErrorMessage('');
+    setLoading(true);
+
+    try {
+      await GoogleAuth.configureGoogleSignIn();
+
+      const idToken = await GoogleAuth.signInWithGoogle();
+
+      if (idToken) {
+        await handleGoogleCredential(idToken);
+      }
+    } catch (error) {
+      showError(
+        'Google Sign-In Failed',
+        error.message || 'Unable to sign in with Google.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <View style={styles.container}>
       <Text style={styles.title}>StudyScotty</Text>
+
       <Text style={styles.subtitle}>Welcome Back!</Text>
+
       {errorMessage ? (
-        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>
+        <Text
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={styles.error}
+        >
           {errorMessage}
         </Text>
       ) : null}
@@ -167,15 +212,30 @@ export default function LoginScreen() {
         </Text>
       </TouchableOpacity>
 
-      {GOOGLE_SIGN_IN_ENABLED && <TouchableOpacity
-        style={styles.googleButton}
-        onPress={handleGoogleLogin}
-        disabled={loading}
-      >
-        <Text style={styles.googleButtonText}>
-          {loading ? 'Please wait...' : 'Continue with Google'}
-        </Text>
-      </TouchableOpacity>}
+      {GOOGLE_SIGN_IN_ENABLED_FOR_WEB() && (
+        <View
+          style={[
+            styles.googleContainer,
+            loading && styles.disabled,
+          ]}
+          pointerEvents={loading ? 'none' : 'auto'}
+        >
+          <div ref={googleButtonRef} />
+        </View>
+      )}
+
+      {Platform.OS !== 'web' &&
+        GoogleAuth.GOOGLE_SIGN_IN_ENABLED && (
+          <TouchableOpacity
+            style={styles.googleButton}
+            onPress={handleGoogleLogin}
+            disabled={loading}
+          >
+            <Text style={styles.googleButtonText}>
+              {loading ? 'Please wait...' : 'Continue with Google'}
+            </Text>
+          </TouchableOpacity>
+        )}
 
       <TouchableOpacity
         onPress={() => router.push('/signup')}
@@ -186,6 +246,13 @@ export default function LoginScreen() {
         </Text>
       </TouchableOpacity>
     </View>
+  );
+}
+
+function GOOGLE_SIGN_IN_ENABLED_FOR_WEB() {
+  return (
+    Platform.OS === 'web' &&
+    GoogleAuth.GOOGLE_SIGN_IN_ENABLED
   );
 }
 
@@ -208,7 +275,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 35,
   },
-  error: { color: '#b42318', marginBottom: 16, fontSize: 15 },
+  error: {
+    color: '#b42318',
+    marginBottom: 16,
+    fontSize: 15,
+  },
   input: {
     borderWidth: 1,
     borderColor: '#CCCCCC',
@@ -228,6 +299,15 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 18,
     fontWeight: 'bold',
+  },
+  googleContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 20,
+    minHeight: 44,
+  },
+  disabled: {
+    opacity: 0.5,
   },
   googleButton: {
     backgroundColor: '#FFFFFF',
