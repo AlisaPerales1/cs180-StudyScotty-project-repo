@@ -33,7 +33,7 @@ export default function AdminReportsScreen() {
   return (
     <Screen title="Report monitoring" subtitle="Review user-submitted reports.">
       <Link href="/admin" style={styles.link}>Back to account moderation</Link>
-      <Text style={styles.muted}>Admin demo · Mock data, visible without sign-in. Counts are reports, not confirmed violations. Reviewed does not mean confirmed.</Text>
+      <Text style={styles.muted}>Admin demo · Mock data, available to any signed-in account. Admin authorization is not connected. Counts are reports, not confirmed violations. Reviewed does not mean confirmed.</Text>
       {selected ? (
         <View style={styles.card}>
           <Text style={styles.heading}>Report #{selected.id}</Text>

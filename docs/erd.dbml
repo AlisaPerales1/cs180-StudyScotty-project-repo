@@ -86,7 +86,11 @@ Table Review {
   created_at timestamp [not null]
   updated_at timestamp [not null]
 
-  Note: 'Whether to enforce one review per user per spot is pending; no unique pair is assumed.'
+  indexes {
+    (spot_id, author_id) [unique]
+  }
+
+  Note: 'One review per user per spot; a repeat review replaces the existing one.'
 }
 
 Table Favorite {
@@ -109,7 +113,7 @@ Table BusynessReport {
   reporter_id bigint [not null]
   level varchar(20) [not null, note: 'empty, some_seats, packed. Unknown is derived when no fresh report exists.']
   reported_at timestamp [not null]
-  expires_at timestamp [not null, note: 'Expiration duration is pending: proposal lists both one and two hours.']
+  expires_at timestamp [not null, note: 'Set to reported_at plus one hour (team decision).']
 
   indexes {
     (spot_id, reported_at)

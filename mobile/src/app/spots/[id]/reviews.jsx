@@ -1,19 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { RATING_MAX, createReview, getSpotSummary, listReviews } from '../../../api/reviews';
+import {
+  COMMENT_MAX_LENGTH, RATING_MAX, applyRatingToSummary, getSpotSummary, listReviews, saveReview,
+} from '../../../api/reviews';
 import ActionButton from '../../../components/ActionButton';
 import Screen from '../../../components/Screen';
 import StarRating from '../../../components/StarRating';
-
-/** @param {import('../../../api/reviews').Review[]} reviews */
-function summarize(reviews) {
-  const counts = [0, 0, 0, 0, 0];
-  for (const review of reviews) counts[review.rating - 1] += 1;
-  const total = reviews.length;
-  const average = total ? reviews.reduce((sum, review) => sum + review.rating, 0) / total : 0;
-  return { total, average, counts };
-}
 
 /** @param {import('../../../api/reviews').ReviewAuthor} author */
 function displayName(author) {
@@ -32,6 +25,12 @@ export default function SpotReviewsScreen() {
 
   const [spot, setSpot] = useState(/** @type {import('../../../api/reviews').SpotSummary | null} */ (null));
   const [reviews, setReviews] = useState(/** @type {import('../../../api/reviews').Review[]} */ ([]));
+  const [summary, setSummary] = useState(/** @type {import('../../../api/reviews').RatingSummary | null} */ (null));
+  const [myReview, setMyReview] = useState(/** @type {import('../../../api/reviews').Review | null} */ (null));
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState('');
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
 
@@ -44,10 +43,17 @@ export default function SpotReviewsScreen() {
   useEffect(() => {
     let active = true;
     Promise.all([getSpotSummary(spotId), listReviews(spotId)])
-      .then(([spotData, reviewData]) => {
+      .then(([spotData, reviewPage]) => {
         if (!active) return;
         setSpot(spotData);
-        setReviews(reviewData);
+        setReviews(reviewPage.reviews);
+        setSummary(reviewPage.summary);
+        setHasMore(reviewPage.hasMore);
+        setPage(1);
+        // One review per user per spot: start the form from the saved one.
+        setMyReview(reviewPage.myReview);
+        setRating(reviewPage.myReview?.rating ?? 0);
+        setComment(reviewPage.myReview?.comment ?? '');
       })
       .catch(() => { if (active) setLoadError('Could not load reviews for this spot.'); });
     return () => { active = false; };
@@ -56,6 +62,26 @@ export default function SpotReviewsScreen() {
   const retryLoad = () => {
     setLoadError('');
     setLoadAttempt((value) => value + 1);
+  };
+
+  const loadMore = async () => {
+    setMoreError('');
+    setLoadingMore(true);
+    try {
+      const next = await listReviews(spotId, page + 1);
+      // Reviews posted meanwhile shift pages, so skip any already shown.
+      setReviews((current) => {
+        const seen = new Set(current.map((review) => review.id));
+        return [...current, ...next.reviews.filter((review) => !seen.has(review.id))];
+      });
+      setSummary(next.summary);
+      setHasMore(next.hasMore);
+      setPage(page + 1);
+    } catch {
+      setMoreError('Could not load more reviews.');
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   const submit = async () => {
@@ -67,19 +93,31 @@ export default function SpotReviewsScreen() {
     setMessage('');
     setSubmitting(true);
     try {
-      const review = await createReview(spotId, { rating, comment });
-      setReviews((current) => [review, ...current]);
-      setRating(0);
-      setComment('');
-      setMessage('Thanks! Your review was posted.');
-    } catch {
-      setFormError('Could not post your review. Please try again.');
+      const previous = myReview;
+      const review = await saveReview(spotId, { rating, comment });
+      setReviews((current) => (current.some((item) => item.id === review.id)
+        ? current.map((item) => (item.id === review.id ? review : item))
+        : [review, ...current]));
+      setSummary((current) => (current
+        ? applyRatingToSummary(current, review.rating, previous ? previous.rating : null)
+        : current));
+      setMyReview(review);
+      setRating(review.rating);
+      setComment(review.comment);
+      setMessage(previous ? 'Your review was updated.' : 'Thanks! Your review was posted.');
+    } catch (error) {
+      setFormError(error instanceof Error && error.message
+        ? `Could not save your review. ${error.message}`
+        : 'Could not save your review. Please try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const { total, average, counts } = summarize(reviews);
+  const total = summary ? summary.review_count : 0;
+  const average = summary?.average_rating ?? 0;
+  /** @param {number} star */
+  const countFor = (star) => (summary ? summary.rating_counts[String(star)] ?? 0 : 0);
 
   return (
     <Screen title={spot ? spot.name : 'Reviews'} subtitle="Ratings and reviews from fellow Highlanders.">
@@ -92,7 +130,7 @@ export default function SpotReviewsScreen() {
           <Text>{loadError}</Text>
           <ActionButton title="Try again" onPress={retryLoad} />
         </View>
-      ) : !spot ? (
+      ) : !spot || !summary ? (
         <ActivityIndicator accessibilityLabel="Loading reviews" />
       ) : (
         <>
@@ -105,20 +143,23 @@ export default function SpotReviewsScreen() {
             <View style={styles.bars}>
               {[5, 4, 3, 2, 1].map((star) => (
                 <View key={star} style={styles.barRow}
-                  accessibilityLabel={`${star} stars: ${counts[star - 1]} reviews`}>
+                  accessibilityLabel={`${star} stars: ${countFor(star)} reviews`}>
                   <Text style={styles.barLabel}>{star}</Text>
                   <View style={styles.barTrack}>
-                    <View style={[styles.barFill, { flex: total ? counts[star - 1] / total : 0 }]} />
-                    <View style={{ flex: total ? 1 - counts[star - 1] / total : 1 }} />
+                    <View style={[styles.barFill, { flex: total ? countFor(star) / total : 0 }]} />
+                    <View style={{ flex: total ? 1 - countFor(star) / total : 1 }} />
                   </View>
-                  <Text style={styles.barCount}>{counts[star - 1]}</Text>
+                  <Text style={styles.barCount}>{countFor(star)}</Text>
                 </View>
               ))}
             </View>
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.heading}>Write a review</Text>
+            <Text style={styles.heading}>{myReview ? 'Your review' : 'Write a review'}</Text>
+            {myReview ? (
+              <Text style={styles.muted}>You can rate each spot once. Saving again updates your review.</Text>
+            ) : null}
             <StarRating value={rating} size={32} onChange={(value) => {
               setRating(value);
               setFormError('');
@@ -128,12 +169,17 @@ export default function SpotReviewsScreen() {
               value={comment}
               onChangeText={setComment}
               multiline
+              maxLength={COMMENT_MAX_LENGTH}
               accessibilityLabel="Comment (optional)"
               placeholder="What's it like to study here? (optional)"
               style={styles.input}
             />
             {formError ? <Text style={styles.error}>{formError}</Text> : null}
-            <ActionButton title={submitting ? 'Posting…' : 'Post review'} onPress={submit} disabled={submitting} />
+            <ActionButton
+              title={submitting ? 'Saving…' : myReview ? 'Update review' : 'Post review'}
+              onPress={submit}
+              disabled={submitting}
+            />
             {message ? <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text> : null}
           </View>
 
@@ -149,6 +195,15 @@ export default function SpotReviewsScreen() {
           )) : (
             <Text style={styles.muted}>No reviews yet. Be the first to rate this spot.</Text>
           )}
+
+          {hasMore ? (
+            <ActionButton
+              title={loadingMore ? 'Loading…' : 'Show more reviews'}
+              onPress={loadMore}
+              disabled={loadingMore}
+            />
+          ) : null}
+          {moreError ? <Text style={styles.error}>{moreError}</Text> : null}
         </>
       )}
     </Screen>

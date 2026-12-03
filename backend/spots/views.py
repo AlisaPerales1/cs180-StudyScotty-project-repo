@@ -1,3 +1,163 @@
-from django.shortcuts import render
+from django.db import transaction
+from django.db.models import Count
+from django.shortcuts import get_object_or_404
+from rest_framework import generics, status
+from rest_framework.exceptions import NotFound
+from rest_framework.parsers import JSONParser
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
-# Create your views here.
+from moderation.permissions import IsUnrestrictedUser
+from .models import Favorite, Review, Spot
+from .serializers import (
+    BusynessCheckInSerializer,
+    BusynessReportSerializer,
+    FavoriteSerializer,
+    ReviewSerializer,
+    SpotHoursSerializer,
+)
+from .services import busyness_summary, create_busyness_report
+
+
+class SpotScopedMixin:
+    """Load the spot from the URL after authentication and permissions pass."""
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        self.spot = get_object_or_404(Spot, pk=kwargs["spot_id"])
+
+
+def rating_summary(spot):
+    """Rating totals across every review of the spot, not just the current page."""
+    rows = Review.objects.filter(spot=spot).values("rating").annotate(count=Count("id"))
+    rating_counts = {str(star): 0 for star in range(1, 6)}
+    for row in rows:
+        rating_counts[str(row["rating"])] = row["count"]
+    review_count = sum(rating_counts.values())
+    rating_total = sum(int(star) * count for star, count in rating_counts.items())
+    return {
+        "review_count": review_count,
+        "average_rating": round(rating_total / review_count, 2) if review_count else None,
+        "rating_counts": rating_counts,
+    }
+
+
+class SpotReviewsView(generics.ListCreateAPIView):
+    """GET lists a spot's reviews newest first; POST saves the caller's one review.
+
+    Each user has at most one review per spot, so a repeat POST replaces it.
+    """
+
+    serializer_class = ReviewSerializer
+    permission_classes = [IsUnrestrictedUser]
+    parser_classes = [JSONParser]
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        # Resolve the spot after authentication so a missing spot is 404 before body validation.
+        self.spot = get_object_or_404(Spot, pk=kwargs["spot_id"])
+
+    def get_queryset(self):
+        return (
+            Review.objects.filter(spot=self.spot)
+            .select_related("author")
+            .order_by("-created_at", "-id")
+        )
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        response.data["summary"] = rating_summary(self.spot)
+        # The caller's review may sit on any page; return it so the form can be prefilled.
+        mine = self.get_queryset().filter(author=request.user).first()
+        response.data["my_review"] = self.get_serializer(mine).data if mine else None
+        return response
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        # update_or_create locks an existing row and retries the lookup if a
+        # concurrent first review wins the unique constraint.
+        review, created = Review.objects.update_or_create(
+            spot=self.spot, author=request.user, defaults=serializer.validated_data,
+        )
+        return Response(
+            self.get_serializer(review).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class FavoriteListView(generics.ListAPIView):
+    """GET the current user's favorite spots, newest first, paginated."""
+
+    permission_classes = [IsUnrestrictedUser]
+    serializer_class = FavoriteSerializer
+
+    def get_queryset(self):
+        return (
+            Favorite.objects.filter(user=self.request.user)
+            .select_related("spot")
+            .order_by("-created_at", "-id")
+        )
+
+
+class SpotFavoriteView(SpotScopedMixin, APIView):
+    """GET, PUT (create or update), or DELETE the current user's favorite for a spot."""
+
+    permission_classes = [IsUnrestrictedUser]
+    parser_classes = [JSONParser]
+    http_method_names = ["get", "put", "delete", "head", "options"]
+
+    def get(self, request, spot_id):
+        favorite = Favorite.objects.filter(user=request.user, spot=self.spot).select_related("spot").first()
+        if favorite is None:
+            raise NotFound("This spot is not in your favorites.")
+        return Response(FavoriteSerializer(favorite).data)
+
+    def put(self, request, spot_id):
+        serializer = FavoriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reminder = serializer.validated_data.get("opening_reminder_enabled")
+        with transaction.atomic():
+            # get_or_create retries the lookup if a concurrent request wins the unique constraint.
+            favorite, created = Favorite.objects.select_for_update().get_or_create(
+                user=request.user, spot=self.spot,
+                defaults={"opening_reminder_enabled": bool(reminder)},
+            )
+            if not created and reminder is not None and favorite.opening_reminder_enabled != reminder:
+                favorite.opening_reminder_enabled = reminder
+                favorite.save(update_fields=["opening_reminder_enabled"])
+        return Response(
+            FavoriteSerializer(favorite).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    def delete(self, request, spot_id):
+        Favorite.objects.filter(user=request.user, spot=self.spot).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SpotBusynessView(SpotScopedMixin, APIView):
+    """GET the current busyness summary or POST a check-in report."""
+
+    permission_classes = [IsUnrestrictedUser]
+    parser_classes = [JSONParser]
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get(self, request, spot_id):
+        return Response(busyness_summary(self.spot))
+
+    def post(self, request, spot_id):
+        serializer = BusynessCheckInSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        report = create_busyness_report(spot=self.spot, reporter=request.user, **serializer.validated_data)
+        return Response(BusynessReportSerializer(report).data, status=status.HTTP_201_CREATED)
+
+
+class SpotHoursView(SpotScopedMixin, APIView):
+    """GET a spot's hours status, timezone, and weekly opening intervals."""
+
+    permission_classes = [IsUnrestrictedUser]
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, spot_id):
+        return Response(SpotHoursSerializer(self.spot).data)
