@@ -173,16 +173,30 @@ Table SessionCheckIn {
 
 Table AbuseReport {
   id bigint [pk, increment]
-  session_id bigint [not null]
+  session_id bigint [note: 'PROTECT; exactly one of session_id and target_user_id is non-null.']
+  target_user_id bigint [note: 'PROTECT; direct user reports, subject to report-system PR review.']
   reporter_id bigint [not null]
   reason varchar(100) [not null]
   details text
-  status varchar(20) [not null, default: 'pending', note: 'Proposed: pending, reviewed, dismissed.']
+  status varchar(20) [not null, default: 'pending', note: 'pending, reviewed, dismissed']
   reviewed_by_id bigint
   reviewed_at timestamp
+  review_action varchar(20) [note: 'dismiss, resolve, suspend, ban, cancel_session; blank for legacy reviews.']
+  review_note text
   created_at timestamp [not null]
+  Note: 'Retained user/session abuse report. A staff review is final and atomic with its action. Counts are not confirmed violations. Reviewer/time are both null or both set.'
+}
 
-  Note: 'Abuse/moderation reports are separate from busyness reports. Duplicate-report and retention policies are pending.'
+Table AccountModerationAction {
+  id bigint [pk, increment]
+  user_id bigint [not null]
+  performed_by_id bigint [not null]
+  source_report_id bigint [note: 'Optional PROTECT reference; set for report-linked user suspensions/bans.']
+  action varchar(10) [not null, note: 'suspend, ban, restore']
+  reason text
+  ends_at timestamp
+  created_at timestamp [not null]
+  Note: 'Append-only service history. Suspend requires a future expiry; ban/restore require null expiry. Latest action determines account state.'
 }
 
 Table SessionCreationRestriction {
@@ -224,3 +238,7 @@ ref: AbuseReport.reporter_id > User.id
 ref: AbuseReport.reviewed_by_id > User.id
 ref: SessionCreationRestriction.user_id > User.id
 ref: SessionCreationRestriction.lifted_by_id > User.id
+ref: AbuseReport.target_user_id > User.id
+ref: AccountModerationAction.user_id > User.id
+ref: AccountModerationAction.performed_by_id > User.id
+ref: AccountModerationAction.source_report_id > AbuseReport.id

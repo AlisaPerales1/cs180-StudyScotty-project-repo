@@ -1,9 +1,10 @@
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Tabs, router, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { configureNotifications } from '../lib/reminders';
 import { getAccessToken } from '../api/tokenStorage';
+import { getModerationAccess } from '../api/moderation';
 
 configureNotifications();
 
@@ -17,16 +18,20 @@ const hiddenTabOptions = {
 
 export default function RootLayout() {
   const pathname = usePathname();
+  const [isStaff, setIsStaff] = useState(false);
 
   useEffect(() => {
     let active = true;
-    if (!['/', '/login', '/signup'].includes(pathname)) {
-      getAccessToken().then((token) => {
-        if (active && !token) router.replace('/login');
-      }).catch(() => {
-        if (active) router.replace('/login');
-      });
-    }
+    getAccessToken().then((token) => {
+      if (!active) return;
+      if (['/', '/login', '/signup'].includes(pathname)) { setIsStaff(false); return; }
+      if (!token) { setIsStaff(false); router.replace('/login'); return; }
+      getModerationAccess().then((access) => {
+        if (active) setIsStaff(access.is_staff);
+      }).catch(() => { if (active) setIsStaff(false); });
+    }).catch(() => {
+      if (active) { setIsStaff(false); router.replace('/login'); }
+    });
     return () => { active = false; };
   }, [pathname]);
 
@@ -36,6 +41,7 @@ export default function RootLayout() {
 
       <Tabs
         id="root"
+        backBehavior="history"
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: '#2463a0',
@@ -60,8 +66,11 @@ export default function RootLayout() {
 
         <Tabs.Screen
           name="admin"
-          options={{ title: 'Admin demo' }}
+          options={isStaff ? { title: 'Admin' } : hiddenTabOptions}
         />
+
+        <Tabs.Screen name="report" options={hiddenTabOptions} />
+        <Tabs.Screen name="admin-reports" options={hiddenTabOptions} />
 
         <Tabs.Screen
           name="login"

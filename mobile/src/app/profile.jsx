@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
 import { NAME_MAX_LENGTH, getProfile, updateProfile } from '../api/profile';
 import { clearTokens } from '../api/tokenStorage';
@@ -158,6 +158,7 @@ export default function ProfileScreen() {
         }
       }} />
       <ConnectionStatus />
+      <Link href="/report" style={styles.message}>Report a user</Link>
     </Screen>
   );
 }
