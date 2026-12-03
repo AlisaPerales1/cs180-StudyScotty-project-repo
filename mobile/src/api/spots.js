@@ -77,6 +77,20 @@ export const MOCK_SPOTS = [
     timezone: 'America/Los_Angeles',
     opening_hours: [],
   },
+  {
+    id: 5,
+    name: 'Undergraduate Teaching and Learning Facility (UTLF)',
+    // Approximate: former Parking Lot 19, just south of the UCR Soccer Stadium.
+    // Verify on site before relying on real GPS for busyness check-ins.
+    latitude: '33.975800',
+    longitude: '-117.329400',
+    hours_status: 'scheduled',
+    timezone: 'America/Los_Angeles',
+    opening_hours: [
+      // Classroom-building hours (made up for testing): weekdays only.
+      ...every([0, 1, 2, 3, 4], '07:00:00', '22:00:00'),
+    ],
+  },
 ];
 
 const MOCK_LATENCY_MS = 400;
