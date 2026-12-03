@@ -14,6 +14,7 @@ SPOTS = [
     ("Surge Building Courtyard", "Shaded courtyard with benches.", 33.9753, -117.3262, "quiet", False, True, False, False),
     ("Student Recreation Center Lounge", "Lounge area near the gym entrance.", 33.9768, -117.3128, "loud", True, True, True, True),
     ("UCR Botanic Gardens Entrance", "Quiet outdoor benches away from the main campus.", 33.9680, -117.3180, "quiet", False, False, False, False),
+    ("Undergraduate Teaching and Learning Facility (UTLF)", "New instructional building with classrooms and study space.", 33.9758, -117.3294, "moderate", True, True, True, True),
 ]
 
 
