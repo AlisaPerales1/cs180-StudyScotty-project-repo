@@ -34,7 +34,7 @@ These URL includes define feature ownership. Accounts implements signup/login, r
 
 For each endpoint, document the method/path, request and response examples, status codes, field validation, permissions, and side effects. Define authentication and error formatting. DRF's configured default pagination uses `count`, `next`, `previous`, and `results`, with a page size of 20; list views must opt into the appropriate generic views or pagination helper.
 
-Resolve and document UCR email ownership verification, unknown versus always-accessible hours, busyness expiration (one versus two hours), session limit scope, session lifecycle/check-in windows, and atomic RSVP capacity enforcement and duplicate behavior. Other feature endpoints and payloads remain pending their relevant decisions.
+Resolve and document UCR email ownership verification, unknown versus always-accessible hours, session limit scope, session lifecycle/check-in windows, and atomic RSVP capacity enforcement and duplicate behavior. Other feature endpoints and payloads remain pending their relevant decisions.
 
 ## Account field alignment
 
@@ -381,10 +381,10 @@ The server checks proximity with `common/proximity.py`: the caller must be withi
 {"location": ["You are about 656 m from this spot. Move within 100 m to report how busy it is."]}
 ```
 
-The server sets `reported_at` to now and `expires_at` one hour later.
-**Provisional:** the proposal gives both about one and about two hours; one hour
-matches the mobile app until the team records a decision. Report object (the
-reporter is not exposed):
+The server sets `reported_at` to now and `expires_at` one hour later. **Decided:**
+busyness reports expire after one hour (the proposal mentioned both one and two
+hours; the team chose one). After that a spot with no newer report shows Unknown.
+Report object (the reporter is not exposed):
 
 ```json
 {"id": 31, "spot": 1, "level": "packed", "reported_at": "2026-11-13T21:05:00Z", "expires_at": "2026-11-13T22:05:00Z"}

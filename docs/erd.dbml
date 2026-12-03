@@ -113,7 +113,7 @@ Table BusynessReport {
   reporter_id bigint [not null]
   level varchar(20) [not null, note: 'empty, some_seats, packed. Unknown is derived when no fresh report exists.']
   reported_at timestamp [not null]
-  expires_at timestamp [not null, note: 'Expiration duration is pending: proposal lists both one and two hours.']
+  expires_at timestamp [not null, note: 'Set to reported_at plus one hour (team decision).']
 
   indexes {
     (spot_id, reported_at)
