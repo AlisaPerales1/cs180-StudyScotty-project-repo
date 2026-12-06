@@ -5,7 +5,7 @@ Mobile app for UCR students to discover and share study spots and organize study
 ## Stack
 
 - Mobile: JavaScript, React Native, Expo SDK 57, Expo Router, React Native Maps.
-- Device modules: Expo Location, Camera, and Notifications (installed; feature flows pending).
+- Device modules: Expo Location (busyness check-ins), Expo Notifications (local opening reminders), and Expo Camera (installed; photo flow pending).
 - API: Python, Django 5.2, Django REST Framework.
 - Database: SQLite locally; PostgreSQL via `DATABASE_URL` for deployment.
 
@@ -50,18 +50,47 @@ Scan the QR code with Expo Go, or use `npm run ios` / `npm run android` with a s
 
 Sign up with a username, UCR email, and strong password, then log in. Signup does
 not verify email ownership; that policy is still pending. Discover shows a UCR
-campus map. Profile loads/saves your real account and provides logout; spots
-and favorites still use their existing mock adapters. Study Circles lists real
+campus map. Profile loads/saves your real account and provides logout. Favorites
+(including the opening-reminder setting) and busyness check-ins use the real
+backend; spot details still use the mobile fixtures. Study Circles lists real
 backend sessions; reporting and Admin use authenticated backend APIs.
 Profile also checks backend health and offers retry.
 
-Discovery currently displays four sample spots, while ratings/reviews use the
+Discovery currently displays five sample spots, while ratings/reviews use the
 real backend. For a fresh local database, run `python manage.py seed_demo_spots`
 from `backend/` after migrations and staff-account setup. This creates matching
-spot IDs so reviews can load and be saved. Use `--creator YOUR_USERNAME` to
-choose an existing active owner explicitly. The command requires debug mode,
-preserves existing matching records, and refuses conflicting spot IDs. It does
-not add reviews or copy the mobile fixtures' made-up opening hours.
+spot IDs (1–5) so reviews, favorites, and busyness check-ins work. Use
+`--creator YOUR_USERNAME` to choose an existing active owner explicitly. The
+command requires debug mode, preserves existing matching records, and refuses
+conflicting spot IDs. It does not add reviews or copy the mobile fixtures'
+made-up opening hours.
+
+### Favorites, check-ins, and opening reminders
+
+Open a spot from **Discover** to use these. All three need a running backend
+with the demo spots seeded, and are saved to your account.
+
+- **Favorites:** tap **Save** on a spot. Saved spots appear under **Profile →
+  Favorite spots**, which refreshes whenever you return to Profile.
+- **Busyness check-ins:** tap **Check in here** and pick Empty, Some seats, or
+  Packed. You must be within 100 m of the spot (up to 50 m of GPS error is
+  forgiven); the server re-checks this. Reports expire after one hour, and the
+  card shows the latest current report. To test away from campus, set
+  `EXPO_PUBLIC_SIMULATE_CHECKIN_LOCATION=true` in `mobile/.env` and restart
+  Expo to use the spot's own coordinates instead of GPS. It only applies in dev
+  mode (`__DEV__`) and is ignored in release builds.
+- **Opening reminders:** turn on **Opening reminder** to get a local
+  notification 15 minutes before the spot opens each week. This works only in
+  the iOS/Android app (not the web preview) and only for spots with a weekly
+  schedule; those schedules currently come from the mobile fixtures and are
+  made up. Turning a reminder on also saves the spot to favorites.
+
+The account's reminder setting is the source of truth. Opening a spot schedules
+a missing reminder on this phone (without a permission prompt) or cancels one
+the account no longer wants; if notifications are off on this phone, the spot
+page says so. Logging out from Profile cancels all reminders on the phone.
+Known gap: being signed out automatically when the access token expires does
+not cancel them, so they remain until the next account opens those spots.
 
 `npm start` explicitly targets Expo Go. Google Sign-In/linking entry points are
 disabled while preserving their implementation for a follow-up: native plugin,

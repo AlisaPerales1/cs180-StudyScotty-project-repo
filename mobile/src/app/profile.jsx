@@ -8,6 +8,7 @@ import ActionButton from '../components/ActionButton';
 import ConnectionStatus from '../components/ConnectionStatus';
 import FavoriteSpotsList from '../components/FavoriteSpotsList';
 import Screen from '../components/Screen';
+import { disableAllOpeningReminders } from '../lib/reminders';
 
 /** @param {import('../api/profile').Profile} profile */
 function toDraft(profile) {
@@ -151,6 +152,8 @@ export default function ProfileScreen() {
       <Text>UCR email ownership verification is not available yet.</Text>
       <ActionButton title="Log out" variant="secondary" onPress={async () => {
         try {
+          // Reminders belong to this account; don't leave them for the next one.
+          await disableAllOpeningReminders().catch(() => {});
           await clearTokens();
           router.replace('/login');
         } catch {

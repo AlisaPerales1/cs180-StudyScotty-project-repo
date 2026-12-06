@@ -1,4 +1,4 @@
-"""Create backend targets for the four spots currently shown by mobile fixtures."""
+"""Create backend targets for the five spots currently shown by mobile fixtures."""
 
 from decimal import Decimal
 
@@ -18,11 +18,12 @@ DEMO_SPOTS = [
     (2, "Orbach Science Library", "33.974500", "-117.325600"),
     (3, "Student Success Center", "33.975700", "-117.327000"),
     (4, "Bell Tower Lawn", "33.973800", "-117.328100"),
+    (5, "Undergraduate Teaching and Learning Facility (UTLF)", "33.975800", "-117.329400"),
 ]
 
 
 class Command(BaseCommand):
-    help = "Create the four mobile demo spot targets without overwriting existing records (DEBUG only)."
+    help = "Create the five mobile demo spot targets without overwriting existing records (DEBUG only)."
 
     def add_arguments(self, parser):
         parser.add_argument("--creator", help="Existing creator username; defaults to the first active staff account.")
@@ -51,4 +52,4 @@ class Command(BaseCommand):
         with connection.cursor() as cursor:
             for sql in connection.ops.sequence_reset_sql(no_style(), [Spot]):
                 cursor.execute(sql)
-        self.stdout.write(self.style.SUCCESS(f"Created {created_count} demo spots; all four mobile IDs are available."))
+        self.stdout.write(self.style.SUCCESS(f"Created {created_count} demo spots; all five mobile IDs are available."))

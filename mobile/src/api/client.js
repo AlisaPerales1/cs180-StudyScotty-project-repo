@@ -52,10 +52,11 @@ async function apiRequest(path, options = {}, authenticated = true) {
         ).join('\n') ||
         `API request failed (${response.status})`;
 
-      throw new Error(
-        typeof message === 'string'
-          ? message
-          : JSON.stringify(message)
+      // Callers that need to tell errors apart (e.g. 404 vs 400) read
+      // `status` and the parsed body in `data`.
+      throw Object.assign(
+        new Error(typeof message === 'string' ? message : JSON.stringify(message)),
+        { status: response.status, data: result },
       );
     }
 
@@ -92,6 +93,14 @@ export async function apiPost(path, data, headers = {}, authenticated = true) {
 
 export async function apiPatch(path, data) {
   return apiRequest(path, { method: 'PATCH', body: JSON.stringify(data) });
+}
+
+export async function apiPut(path, data) {
+  return apiRequest(path, { method: 'PUT', body: JSON.stringify(data) });
+}
+
+export async function apiDelete(path) {
+  return apiRequest(path, { method: 'DELETE' });
 }
 
 export async function getHealth() {

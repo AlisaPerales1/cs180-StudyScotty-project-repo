@@ -1,22 +1,20 @@
 import {
-  BUSYNESS_FRESHNESS_MINUTES,
+  addReportToSummary,
   busynessLabel,
-  expiresAtFor,
   formatTimeAgo,
-  summarizeBusyness,
+  toBusynessSummary,
 } from '../busyness';
 
 const NOW = new Date(2026, 10, 16, 15, 0);
 const minutesBefore = (minutes) => new Date(NOW.getTime() - minutes * 60 * 1000);
 
-/** A report made `age` minutes before NOW, expiring after the standard window. */
-const report = (id, level, age) => {
-  const reportedAt = minutesBefore(age);
-  return {
-    id, spot: 1, level,
-    reported_at: reportedAt.toISOString(),
-    expires_at: expiresAtFor(reportedAt).toISOString(),
-  };
+const SERVER = {
+  spot: 1,
+  level: 'some_seats',
+  reported_at: minutesBefore(5).toISOString(),
+  expires_at: minutesBefore(-55).toISOString(),
+  report_count: 3,
+  counts: { empty: 0, some_seats: 1, packed: 2 },
 };
 
 describe('busynessLabel', () => {
@@ -27,21 +25,9 @@ describe('busynessLabel', () => {
   });
 });
 
-describe('expiresAtFor', () => {
-  it('expires reports after the freshness window', () => {
-    expect(BUSYNESS_FRESHNESS_MINUTES).toBe(60);
-    expect(expiresAtFor(NOW).getTime() - NOW.getTime()).toBe(60 * 60 * 1000);
-  });
-});
-
-describe('summarizeBusyness', () => {
-  it('returns null when there are no reports', () => {
-    expect(summarizeBusyness([], NOW)).toBeNull();
-  });
-
-  it('uses the most recent report for the level and counts every current report', () => {
-    const summary = summarizeBusyness([report(1, 'packed', 40), report(2, 'some_seats', 5), report(3, 'packed', 20)], NOW);
-    expect(summary).toEqual({
+describe('toBusynessSummary', () => {
+  it("uses the server's latest level and counts", () => {
+    expect(toBusynessSummary(SERVER)).toEqual({
       level: 'some_seats',
       label: 'Some seats',
       reportedAt: minutesBefore(5),
@@ -50,24 +36,33 @@ describe('summarizeBusyness', () => {
     });
   });
 
-  it('ignores expired reports', () => {
-    const summary = summarizeBusyness([report(1, 'packed', 90), report(2, 'empty', 30)], NOW);
-    expect(summary.level).toBe('empty');
-    expect(summary.recentCount).toBe(1);
+  it('returns null when the server says Unknown', () => {
+    const unknown = { ...SERVER, level: null, reported_at: null, expires_at: null, report_count: 0, counts: { empty: 0, some_seats: 0, packed: 0 } };
+    expect(toBusynessSummary(unknown)).toBeNull();
+  });
+});
+
+describe('addReportToSummary', () => {
+  const report = { id: 9, spot: 1, level: 'empty', reported_at: NOW.toISOString(), expires_at: minutesBefore(-60).toISOString() };
+
+  it('makes the new report the latest and counts it', () => {
+    expect(addReportToSummary(toBusynessSummary(SERVER), report)).toEqual({
+      level: 'empty',
+      label: 'Empty',
+      reportedAt: NOW,
+      recentCount: 4,
+      counts: { empty: 1, some_seats: 1, packed: 2 },
+    });
   });
 
-  it('treats a report as expired exactly at its expiry time', () => {
-    expect(summarizeBusyness([report(1, 'packed', 60)], NOW)).toBeNull();
-    expect(summarizeBusyness([report(1, 'packed', 59)], NOW)).not.toBeNull();
-  });
-
-  it('ignores reports dated in the future', () => {
-    const future = { ...report(1, 'packed', 0), reported_at: new Date(NOW.getTime() + 60000).toISOString() };
-    expect(summarizeBusyness([future], NOW)).toBeNull();
-  });
-
-  it('returns null when every report has expired', () => {
-    expect(summarizeBusyness([report(1, 'empty', 120), report(2, 'packed', 75)], NOW)).toBeNull();
+  it('starts a summary when busyness was Unknown', () => {
+    expect(addReportToSummary(null, report)).toEqual({
+      level: 'empty',
+      label: 'Empty',
+      reportedAt: NOW,
+      recentCount: 1,
+      counts: { empty: 1, some_seats: 0, packed: 0 },
+    });
   });
 });
 

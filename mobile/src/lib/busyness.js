@@ -1,7 +1,8 @@
 /**
  * Busyness levels and "how busy is it right now" summaries, mirroring
  * spots.BusynessReport in docs/database.md (level is empty, some_seats, or
- * packed; expires_at must be later than reported_at).
+ * packed). The server decides which reports are current (they expire after
+ * one hour) and sends a summary; these helpers shape it for the screen.
  */
 
 /** @typedef {'empty' | 'some_seats' | 'packed'} BusynessLevel */
@@ -14,6 +15,27 @@
  *   expires_at: string,
  * }} BusynessReport
  */
+/**
+ * GET spots/<id>/busyness/ response; level null means Unknown.
+ * @typedef {{
+ *   spot: number,
+ *   level: BusynessLevel | null,
+ *   reported_at: string | null,
+ *   expires_at: string | null,
+ *   report_count: number,
+ *   counts: Record<BusynessLevel, number>,
+ * }} ServerBusynessSummary
+ */
+/**
+ * What the busyness card shows; null when there are no current reports.
+ * @typedef {null | {
+ *   level: BusynessLevel,
+ *   label: string,
+ *   reportedAt: Date,
+ *   recentCount: number,
+ *   counts: Record<BusynessLevel, number>,
+ * }} BusynessSummary
+ */
 
 /** @type {{ value: BusynessLevel, label: string }[]} */
 export const BUSYNESS_LEVELS = [
@@ -22,50 +44,42 @@ export const BUSYNESS_LEVELS = [
   { value: 'packed', label: 'Packed' },
 ];
 
-/**
- * How long a report counts as current: one hour (team decision). Keep in step
- * with BUSYNESS_REPORT_LIFETIME in backend/spots/services.py.
- */
-export const BUSYNESS_FRESHNESS_MINUTES = 60;
-
 /** @param {BusynessLevel} level */
 export function busynessLabel(level) {
   return BUSYNESS_LEVELS.find((item) => item.value === level)?.label ?? 'Unknown';
 }
 
-/** @param {Date} reportedAt */
-export function expiresAtFor(reportedAt) {
-  return new Date(reportedAt.getTime() + BUSYNESS_FRESHNESS_MINUTES * 60 * 1000);
+/**
+ * The card summary for a server summary.
+ * @param {ServerBusynessSummary} server
+ * @returns {BusynessSummary}
+ */
+export function toBusynessSummary(server) {
+  if (!server.level) return null;
+  return {
+    level: server.level,
+    label: busynessLabel(server.level),
+    reportedAt: new Date(server.reported_at),
+    recentCount: server.report_count,
+    counts: { ...server.counts },
+  };
 }
 
 /**
- * Current busyness from unexpired reports: the latest report sets the level,
- * and counts show how many recent check-ins agree.
- * @param {BusynessReport[]} reports
- * @param {Date} [now]
- * @returns {null | {
- *   level: BusynessLevel,
- *   label: string,
- *   reportedAt: Date,
- *   recentCount: number,
- *   counts: Record<BusynessLevel, number>,
- * }}
+ * The summary after the user's own check-in, so the card updates without
+ * reloading: the new report is the latest, so it sets the level.
+ * @param {BusynessSummary} summary
+ * @param {BusynessReport} report
+ * @returns {BusynessSummary}
  */
-export function summarizeBusyness(reports, now = new Date()) {
-  const current = reports
-    .filter((report) => new Date(report.reported_at) <= now && now < new Date(report.expires_at))
-    .sort((a, b) => new Date(b.reported_at).getTime() - new Date(a.reported_at).getTime());
-  if (!current.length) return null;
-
-  /** @type {Record<BusynessLevel, number>} */
-  const counts = { empty: 0, some_seats: 0, packed: 0 };
-  for (const report of current) counts[report.level] += 1;
-  const latest = current[0];
+export function addReportToSummary(summary, report) {
+  const counts = summary ? { ...summary.counts } : { empty: 0, some_seats: 0, packed: 0 };
+  counts[report.level] += 1;
   return {
-    level: latest.level,
-    label: busynessLabel(latest.level),
-    reportedAt: new Date(latest.reported_at),
-    recentCount: current.length,
+    level: report.level,
+    label: busynessLabel(report.level),
+    reportedAt: new Date(report.reported_at),
+    recentCount: (summary?.recentCount ?? 0) + 1,
     counts,
   };
 }
