@@ -9,14 +9,15 @@ const LEVEL_COLORS = { empty: '#1e7d4f', some_seats: '#b7791f', packed: '#c0392b
 /**
  * Current busyness plus the check-in flow (pick a level, then check in).
  * @param {{
- *   summary: ReturnType<typeof import('../lib/busyness').summarizeBusyness>,
+ *   summary: import('../lib/busyness').BusynessSummary,
  *   onCheckIn: (level: import('../lib/busyness').BusynessLevel) => void,
  *   checkingIn?: boolean,
  *   message?: string,
+ *   unavailable?: boolean,
  *   now?: Date,
- * }} props
+ * }} props unavailable: the current busyness could not be loaded
  */
-export default function BusynessCard({ summary, onCheckIn, checkingIn, message, now = new Date() }) {
+export default function BusynessCard({ summary, onCheckIn, checkingIn, message, unavailable = false, now = new Date() }) {
   const [picking, setPicking] = useState(false);
 
   return (
@@ -29,6 +30,8 @@ export default function BusynessCard({ summary, onCheckIn, checkingIn, message, 
             Updated {formatTimeAgo(summary.reportedAt, now)} · {summary.recentCount} check-in{summary.recentCount === 1 ? '' : 's'} in the last hour
           </Text>
         </View>
+      ) : unavailable ? (
+        <Text style={styles.muted}>{"Couldn't load how busy it is right now. You can still check in."}</Text>
       ) : (
         <Text style={styles.muted}>No recent check-ins. Be the first to report.</Text>
       )}

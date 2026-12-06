@@ -430,8 +430,9 @@ listed only for `scheduled` spots, sorted by weekday (0 = Monday) and opening
 time, using the rules in `docs/database.md`. Setting hours belongs to spot
 creation and is not part of this endpoint.
 
-The mobile adapters `api/favorites.js` and `api/busyness.js` are still
-in-memory mocks; they use these field names so they can switch to these routes.
+The mobile adapters `api/favorites.js` and `api/busyness.js` use these
+routes. The app does not call the hours route yet: spot details and hours still
+come from the mobile spot fixtures until the spot list/detail routes exist.
 
 ## Admin account moderation
 

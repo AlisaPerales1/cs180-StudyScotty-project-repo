@@ -3,9 +3,10 @@
  * per AGENTS.md). One weekly notification is scheduled per opening time, a
  * short lead time before the spot opens.
  *
- * The device's scheduled notifications are the source of truth for whether a
- * reminder is on, so state survives app reloads. When the favorites API exists,
- * also sync spots.Favorite.opening_reminder_enabled.
+ * The account's spots.Favorite.opening_reminder_enabled is the source of truth
+ * for whether a reminder is wanted; the notifications scheduled on this device
+ * follow it. syncOpeningReminder brings the device in line for one spot, and
+ * logging out cancels every reminder so the next account starts clean.
  */
 
 import * as Notifications from 'expo-notifications';
@@ -101,8 +102,8 @@ export async function isOpeningReminderOn(spotId) {
   return (await scheduledFor(spotId)).length > 0;
 }
 
-/** @returns {Promise<boolean>} */
-async function ensurePermission() {
+/** @param {boolean} ask whether to show the permission prompt @returns {Promise<boolean>} */
+async function ensurePermission(ask) {
   if (Platform.OS === 'android') {
     // Android 13+ only shows the permission prompt once a channel exists.
     await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
@@ -114,20 +115,21 @@ async function ensurePermission() {
   }
   const current = await Notifications.getPermissionsAsync();
   if (current.granted) return true;
-  if (!current.canAskAgain) return false;
+  if (!ask || !current.canAskAgain) return false;
   return (await Notifications.requestPermissionsAsync()).granted;
 }
 
 /**
  * Schedule weekly reminders for a spot, replacing any existing ones.
  * @param {ReminderSpot} spot
+ * @param {{ askPermission?: boolean }} [options] askPermission false never prompts
  * @returns {Promise<{ ok: true, count: number } | { ok: false, reason: 'unsupported' | 'no_schedule' | 'permission_denied' }>}
  */
-export async function enableOpeningReminder(spot) {
+export async function enableOpeningReminder(spot, { askPermission = true } = {}) {
   if (!remindersSupported) return { ok: false, reason: 'unsupported' };
   const times = buildReminderTimes(spot.hours_status, spot.opening_hours);
   if (!times.length) return { ok: false, reason: 'no_schedule' };
-  if (!(await ensurePermission())) return { ok: false, reason: 'permission_denied' };
+  if (!(await ensurePermission(askPermission))) return { ok: false, reason: 'permission_denied' };
 
   await disableOpeningReminder(spot.id);
   for (const time of times) {
@@ -153,4 +155,34 @@ export async function disableOpeningReminder(spotId) {
   for (const request of await scheduledFor(spotId)) {
     await Notifications.cancelScheduledNotificationAsync(request.identifier);
   }
+}
+
+/** Cancel every opening reminder on this device, e.g. when logging out. */
+export async function disableAllOpeningReminders() {
+  if (!remindersSupported) return;
+  const all = await Notifications.getAllScheduledNotificationsAsync();
+  for (const request of all.filter(({ content }) => content.data?.kind === REMINDER_KIND)) {
+    await Notifications.cancelScheduledNotificationAsync(request.identifier);
+  }
+}
+
+/**
+ * Make this device's reminders for a spot match the account's setting. Never
+ * shows a permission prompt, because it runs when a screen opens.
+ * `missing` means the account wants a reminder that this device could not
+ * schedule (e.g. notifications are off here), so the user can turn it on.
+ * @param {ReminderSpot} spot
+ * @param {boolean} wanted the account's opening_reminder_enabled
+ * @returns {Promise<{ on: boolean, missing: boolean }>}
+ */
+export async function syncOpeningReminder(spot, wanted) {
+  if (!remindersSupported) return { on: false, missing: false };
+  const scheduled = await isOpeningReminderOn(spot.id);
+  if (!wanted) {
+    if (scheduled) await disableOpeningReminder(spot.id);
+    return { on: false, missing: false };
+  }
+  if (scheduled) return { on: true, missing: false };
+  const result = await enableOpeningReminder(spot, { askPermission: false });
+  return 'reason' in result ? { on: false, missing: true } : { on: true, missing: false };
 }

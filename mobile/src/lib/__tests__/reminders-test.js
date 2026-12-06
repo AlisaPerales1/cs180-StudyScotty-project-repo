@@ -2,9 +2,11 @@ import * as Notifications from 'expo-notifications';
 import {
   REMINDER_CHANNEL_ID,
   buildReminderTimes,
+  disableAllOpeningReminders,
   disableOpeningReminder,
   enableOpeningReminder,
   isOpeningReminderOn,
+  syncOpeningReminder,
   toExpoWeekday,
 } from '../reminders';
 
@@ -167,5 +169,58 @@ describe('scheduling reminders', () => {
 
     await expect(isOpeningReminderOn(7)).resolves.toBe(true);
     await expect(isOpeningReminderOn(8)).resolves.toBe(false);
+  });
+});
+
+describe('keeping reminders in step with the account', () => {
+  const spot = {
+    id: 7,
+    name: 'Rivera Library',
+    hours_status: /** @type {const} */ ('scheduled'),
+    opening_hours: [interval(0, '09:00', '17:00')],
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Notifications.getPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
+    Notifications.getAllScheduledNotificationsAsync.mockResolvedValue([]);
+  });
+
+  it('cancels every opening reminder on the device, and nothing else', async () => {
+    Notifications.getAllScheduledNotificationsAsync.mockResolvedValue([
+      scheduled('a', 7), scheduled('b', 8), scheduled('c', 7, 'something-else'),
+    ]);
+
+    await disableAllOpeningReminders();
+
+    expect(Notifications.cancelScheduledNotificationAsync.mock.calls).toEqual([['a'], ['b']]);
+  });
+
+  it('schedules a reminder the account wants but this device is missing', async () => {
+    await expect(syncOpeningReminder(spot, true)).resolves.toEqual({ on: true, missing: false });
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('never prompts for permission while syncing', async () => {
+    Notifications.getPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
+
+    await expect(syncOpeningReminder(spot, true)).resolves.toEqual({ on: false, missing: true });
+    expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+  });
+
+  it('leaves an existing reminder alone', async () => {
+    Notifications.getAllScheduledNotificationsAsync.mockResolvedValue([scheduled('a', 7)]);
+
+    await expect(syncOpeningReminder(spot, true)).resolves.toEqual({ on: true, missing: false });
+    expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(Notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+  });
+
+  it("cancels a reminder the account doesn't want", async () => {
+    Notifications.getAllScheduledNotificationsAsync.mockResolvedValue([scheduled('a', 7)]);
+
+    await expect(syncOpeningReminder(spot, false)).resolves.toEqual({ on: false, missing: false });
+    expect(Notifications.cancelScheduledNotificationAsync.mock.calls).toEqual([['a']]);
   });
 });

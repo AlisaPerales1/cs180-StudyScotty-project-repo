@@ -1,7 +1,7 @@
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { listBusynessReports } from '../../../api/busyness';
+import { getBusynessSummary } from '../../../api/busyness';
 import { addFavorite, getFavorite, removeFavorite, setOpeningReminderEnabled } from '../../../api/favorites';
 import { getSpot } from '../../../api/spots';
 import ActionButton from '../../../components/ActionButton';
@@ -9,15 +9,15 @@ import BusynessCard from '../../../components/BusynessCard';
 import FavoriteButton from '../../../components/FavoriteButton';
 import OpeningHoursCard from '../../../components/OpeningHoursCard';
 import Screen from '../../../components/Screen';
-import { busynessLabel, summarizeBusyness } from '../../../lib/busyness';
+import { addReportToSummary, busynessLabel } from '../../../lib/busyness';
 import { checkInAtSpot } from '../../../lib/checkin';
 import { CHECK_IN_RADIUS_METERS } from '../../../lib/proximity';
 import {
   REMINDER_LEAD_MINUTES,
   disableOpeningReminder,
   enableOpeningReminder,
-  isOpeningReminderOn,
   remindersSupported,
+  syncOpeningReminder,
 } from '../../../lib/reminders';
 
 const FAILURE_MESSAGES = {
@@ -25,6 +25,7 @@ const FAILURE_MESSAGES = {
   no_schedule: 'Reminders need a weekly schedule, so they are unavailable for this spot.',
   permission_denied: 'Notifications are turned off for StudyScotty. Enable them in Settings to get reminders.',
 };
+const REMINDER_NOT_ON_DEVICE = "Your account has a reminder for this spot, but it isn't set up on this phone. Turn it on to get notifications here.";
 
 /** @param {import('../../../lib/checkin').CheckInResult} result */
 function checkInFailureMessage(result) {
@@ -50,6 +51,10 @@ export default function SpotDetailScreen() {
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
 
+  // False while the favorite is loading or if it failed to load, so the
+  // favorite button and reminder switch never act on an unknown state.
+  const [favoriteReady, setFavoriteReady] = useState(false);
+  const [favoriteLoadError, setFavoriteLoadError] = useState(false);
   const [favorited, setFavorited] = useState(false);
   const [updatingFavorite, setUpdatingFavorite] = useState(false);
   const [favoriteMessage, setFavoriteMessage] = useState('');
@@ -58,19 +63,45 @@ export default function SpotDetailScreen() {
   const [updatingReminder, setUpdatingReminder] = useState(false);
   const [reminderMessage, setReminderMessage] = useState('');
 
-  const [reports, setReports] = useState(/** @type {import('../../../lib/busyness').BusynessReport[]} */ ([]));
+  const [busyness, setBusyness] = useState(/** @type {import('../../../lib/busyness').BusynessSummary} */ (null));
+  const [busynessLoadError, setBusynessLoadError] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkInMessage, setCheckInMessage] = useState('');
 
+  // The spot itself is required; favorite and busyness come from the server
+  // and load separately, so one failing only affects its own section.
   useEffect(() => {
     let active = true;
-    Promise.all([getSpot(spotId), getFavorite(spotId), isOpeningReminderOn(spotId), listBusynessReports(spotId)])
-      .then(([spotData, favorite, on, reportData]) => {
+    getSpot(spotId)
+      .then((spotData) => {
         if (!active) return;
         setSpot(spotData);
-        setFavorited(!!favorite);
-        setReminderOn(on);
-        setReports(reportData);
+
+        getBusynessSummary(spotId)
+          .then((busynessData) => {
+            if (!active) return;
+            setBusyness(busynessData);
+            setBusynessLoadError(false);
+          })
+          .catch(() => { if (active) setBusynessLoadError(true); });
+
+        getFavorite(spotId)
+          .then(async (favorite) => {
+            if (!active) return;
+            setFavorited(!!favorite);
+            setFavoriteLoadError(false);
+            let sync = { on: false, missing: false };
+            try {
+              sync = await syncOpeningReminder(spotData, !!favorite?.opening_reminder_enabled);
+            } catch {
+              // Leave the switch off; turning it on schedules the reminder again.
+            }
+            if (!active) return;
+            setReminderOn(sync.on);
+            if (sync.missing) setReminderMessage(REMINDER_NOT_ON_DEVICE);
+            setFavoriteReady(true);
+          })
+          .catch(() => { if (active) setFavoriteLoadError(true); });
       })
       .catch(() => { if (active) setLoadError('Could not load this spot.'); });
     return () => { active = false; };
@@ -78,6 +109,11 @@ export default function SpotDetailScreen() {
 
   const retryLoad = () => {
     setLoadError('');
+    setFavoriteLoadError(false);
+    setBusynessLoadError(false);
+    setFavoriteReady(false);
+    setFavoriteMessage('');
+    setReminderMessage('');
     setLoadAttempt((value) => value + 1);
   };
 
@@ -86,13 +122,14 @@ export default function SpotDetailScreen() {
     setFavoriteMessage('');
     try {
       if (favorited) {
-        // The reminder setting lives on the favorite, so removing it also stops reminders.
+        // The reminder setting lives on the favorite, so removing it also stops
+        // reminders. Update the account first so a failure changes nothing.
+        await removeFavorite(spot.id);
+        setFavorited(false);
         if (reminderOn) {
           await disableOpeningReminder(spot.id);
           setReminderOn(false);
         }
-        await removeFavorite(spot.id);
-        setFavorited(false);
         setFavoriteMessage(reminderOn ? 'Removed from favorites. Opening reminder turned off.' : 'Removed from favorites.');
       } else {
         await addFavorite(spot.id);
@@ -116,14 +153,20 @@ export default function SpotDetailScreen() {
         if ('reason' in result) {
           setReminderMessage(FAILURE_MESSAGES[result.reason]);
         } else {
-          await setOpeningReminderEnabled(spot.id, true);
+          try {
+            await setOpeningReminderEnabled(spot.id, true);
+          } catch (error) {
+            // Keep the phone in step with the account, which still says off.
+            await disableOpeningReminder(spot.id);
+            throw error;
+          }
           setReminderOn(true);
           setFavorited(true);
           setReminderMessage(`You'll be reminded ${REMINDER_LEAD_MINUTES} minutes before it opens. Saved to your favorites.`);
         }
       } else {
-        await disableOpeningReminder(spot.id);
         await setOpeningReminderEnabled(spot.id, false);
+        await disableOpeningReminder(spot.id);
         setReminderOn(false);
         setReminderMessage('Reminder turned off.');
       }
@@ -143,7 +186,7 @@ export default function SpotDetailScreen() {
       if ('reason' in result) {
         setCheckInMessage(checkInFailureMessage(result));
       } else {
-        setReports((current) => [result.report, ...current]);
+        setBusyness((current) => addReportToSummary(current, result.report));
         setCheckInMessage(`Checked in! You reported "${busynessLabel(level)}". Thanks for helping other students.`);
       }
     } finally {
@@ -168,13 +211,21 @@ export default function SpotDetailScreen() {
         <ActivityIndicator accessibilityLabel="Loading spot" />
       ) : (
         <>
+          {favoriteLoadError ? (
+            <View style={styles.card}>
+              <Text>Could not load your favorite and reminder settings for this spot.</Text>
+              <ActionButton title="Try again" onPress={retryLoad} />
+            </View>
+          ) : null}
+
           <View style={styles.favoriteRow}>
-            <FavoriteButton favorited={favorited} onToggle={toggleFavorite} disabled={updatingFavorite} />
+            <FavoriteButton favorited={favorited} onToggle={toggleFavorite} disabled={!favoriteReady || updatingFavorite} />
             {favoriteMessage ? <Text accessibilityLiveRegion="polite" style={styles.message}>{favoriteMessage}</Text> : null}
           </View>
 
           <BusynessCard
-            summary={summarizeBusyness(reports)}
+            summary={busyness}
+            unavailable={busynessLoadError}
             onCheckIn={checkIn}
             checkingIn={checkingIn}
             message={checkInMessage}
@@ -196,7 +247,7 @@ export default function SpotDetailScreen() {
                 accessibilityLabel="Remind me when this spot opens"
                 value={reminderOn}
                 onValueChange={toggleReminder}
-                disabled={!canRemind || updatingReminder}
+                disabled={!canRemind || !favoriteReady || updatingReminder}
               />
             </View>
             {reminderMessage ? <Text accessibilityLiveRegion="polite" style={styles.message}>{reminderMessage}</Text> : null}
