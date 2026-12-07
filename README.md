@@ -63,10 +63,6 @@ scripts/                test catalog and CI summary scripts
 .github/workflows/      GitHub Actions test workflow
 ```
 
-The loose files in the repository root (`week6skeletion.py`, `week7`,
-`frontend.py`, `views.py`, and others) are early drafts kept for reference.
-The app does not use them.
-
 ## Getting started
 
 ### Prerequisites
@@ -190,9 +186,12 @@ scripts/test_catalog.py`; CI fails if it is out of date.
 
 ## Known limitations
 
-- **Session check-in** for Study Circles is not built yet.
+- **Session check-in** for Study Circles is not built yet. An early draft is in
+  git history: `git show 962ec76:week8skeleton.py`.
 - **Adding new spots** from the app is not built; spots come from
-  `seed_demo_spots` or Django admin.
+  `seed_demo_spots` or Django admin. Early drafts of the screen and its
+  nearby-duplicate check: `git show 962ec76:week6skeletion.py` and
+  `git show 962ec76:week6backend`.
 - **Opening hours** for the seeded spots are unknown, so opening reminders stay
   unavailable until hours are entered.
 - **Photos** are served by Django only in debug mode; deployment needs a file
