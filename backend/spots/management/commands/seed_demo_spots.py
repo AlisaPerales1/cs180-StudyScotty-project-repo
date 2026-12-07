@@ -11,10 +11,13 @@ from django.db import connection, transaction
 from spots.models import Spot
 
 
-# Alisa's geotagged UCR spot list (first drafted in seed_spots.py). IDs 1-5 predate the
-# rest and keep their numbers. Coordinates are approximate: verify on site
-# before relying on real GPS for check-ins. Hours are left unknown because no
-# real schedules have been collected.
+# Alisa's geotagged UCR spot list (first drafted in seed_spots.py). IDs 1-5
+# predate the rest and keep their numbers. IDs 8, 10, and 11 (Bourns Hall
+# Atrium, Student Recreation Center Lounge, UCR Botanic Gardens Entrance) were
+# dropped from the demo; don't reuse them for other spots, since some local
+# databases have them. Coordinates are approximate: verify on site before
+# relying on real GPS for check-ins. Hours are left unknown because no real
+# schedules have been collected.
 DEMO_SPOTS = [
     # (id, name, latitude, longitude, description, noise, outlets, wifi, indoor, group-friendly)
     (1, "Rivera Library", "33.974100", "-117.328200",
@@ -31,14 +34,8 @@ DEMO_SPOTS = [
      "Open seating near food and the bookstore.", "loud", True, True, True, True),
     (7, "Costo Hall Lounge", "33.975000", "-117.329000",
      "Lounge seating on the upper floors.", "moderate", True, True, True, True),
-    (8, "Bourns Hall Atrium", "33.981400", "-117.327500",
-     "Engineering building with tables and outlets.", "moderate", True, True, True, True),
     (9, "Surge Building Courtyard", "33.975300", "-117.326200",
      "Shaded courtyard with benches.", "quiet", False, True, False, False),
-    (10, "Student Recreation Center Lounge", "33.976800", "-117.312800",
-     "Lounge area near the gym entrance.", "loud", True, True, True, True),
-    (11, "UCR Botanic Gardens Entrance", "33.968000", "-117.318000",
-     "Quiet outdoor benches away from the main campus.", "quiet", False, False, False, False),
 ]
 
 FEATURE_FIELDS = ("description", "noise_level", "has_outlets", "has_wifi", "is_indoor", "is_group_friendly")

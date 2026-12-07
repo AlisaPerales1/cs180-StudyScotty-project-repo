@@ -333,7 +333,7 @@ mobile app follows `next` to collect every page.
 
 ```json
 {
-  "count": 11,
+  "count": 8,
   "next": null,
   "previous": null,
   "results": [

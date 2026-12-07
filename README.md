@@ -1,43 +1,100 @@
 # StudyScotty
 
-Mobile app for UCR students to discover and share study spots and organize study sessions.
+[![Tests](https://github.com/AlisaPerales1/cs180-StudyScotty-project-repo/actions/workflows/tests.yml/badge.svg)](https://github.com/AlisaPerales1/cs180-StudyScotty-project-repo/actions/workflows/tests.yml)
 
-## Stack
+A mobile app for UCR students to find study spots on campus, see how busy they
+are right now, and join study sessions with classmates.
 
-- Mobile: JavaScript, React Native, Expo SDK 57, Expo Router, React Native Maps.
-- Device modules: Expo Location (busyness check-ins), Expo Notifications (local opening reminders), and Expo Camera (installed; photo flow pending).
-- API: Python, Django 5.2, Django REST Framework.
-- Database: SQLite locally; PostgreSQL via `DATABASE_URL` for deployment.
+Built for CS 180 with React Native (Expo) and Django REST Framework.
 
-## Prerequisites
+- [Features](#features)
+- [Tech stack](#tech-stack)
+- [Repository layout](#repository-layout)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Testing](#testing)
+- [Documentation](#documentation)
+- [Known limitations](#known-limitations)
+- [Contributing](#contributing)
 
-Use Node.js 22.13 or newer and Python 3.12 or newer. The scaffold was verified with Node 22 and Python 3.13. Install Expo Go with support for SDK 57 on your phone.
+## Features
 
-## Backend
+| Feature | What it does |
+| --- | --- |
+| **Discover map** | Campus map with a pin for every study spot, colored by how busy it is right now; filters for quiet, outlets, Wi-Fi, indoor, and group-friendly spots. |
+| **Spot pages** | Details, live busyness, photos, opening hours, ratings and reviews, and upcoming study sessions. |
+| **Busyness check-ins** | Report Empty, Some seats, or Packed while you're at a spot (GPS-verified within 100 m); reports expire after an hour. |
+| **Geotagged photos** | Take a photo at a spot; it's tagged with where it was taken and only accepted within 100 m of the spot. |
+| **Favorites and reminders** | Save spots and get a local notification before a favorite opens. |
+| **Study Circles** | Host, browse, join, and leave study sessions; see what's happening now and coming up. |
+| **Reporting and moderation** | Report users or sessions; staff review reports, suspend or ban accounts, and cancel sessions. |
+| **Accounts** | UCR email signup and login with JWT authentication and an editable profile. |
 
-From the repository root:
+Step-by-step instructions for each feature are in the
+[feature guide](docs/features.md).
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Mobile | React Native 0.88, Expo SDK 58, Expo Router, React Native Maps |
+| Device | Expo Location (check-ins, photo geotags), Expo Camera (photos), Expo Notifications (reminders) |
+| API | Python, Django 5.2, Django REST Framework, Simple JWT |
+| Database | SQLite for local development; PostgreSQL via `DATABASE_URL` for deployment |
+| Testing | Django test runner, Jest with React Native Testing Library, GitHub Actions |
+
+## Repository layout
+
+```text
+backend/                Django project
+  config/               settings and root URLs
+  accounts/             custom user model, signup/login, profiles
+  spots/                spots, photos, hours, reviews, favorites, busyness
+  study_sessions/       Study Circles: sessions and RSVPs
+  moderation/           abuse reports and account actions
+  common/               health check and shared GPS proximity check
+mobile/                 Expo app
+  src/app/              screens (Expo Router: one file per route)
+  src/components/       shared UI components
+  src/api/              API clients for each backend feature
+  src/lib/              app logic (busyness, hours, proximity, sessions, ...)
+docs/                   API contract, database design, feature guide, test catalog
+scripts/                test catalog and CI summary scripts
+.github/workflows/      GitHub Actions test workflow
+```
+
+The loose files in the repository root (`week6skeletion.py`, `week7`,
+`frontend.py`, `views.py`, and others) are early drafts kept for reference.
+The app does not use them.
+
+## Getting started
+
+### Prerequisites
+
+- Python 3.12 or newer
+- Node.js 22.13 or newer
+- Expo Go (SDK 58) on your phone, or an iOS simulator / Android emulator
+
+### 1. Start the backend
 
 ```sh
 cd backend
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 python -m pip install -r requirements.txt
-cp .env.example .env
+cp .env.example .env               # edit instead if .env already exists
 python manage.py migrate
-python manage.py createsuperuser
+python manage.py createsuperuser   # staff account: used for the Admin tab and demo data
+python manage.py seed_demo_spots   # 8 UCR study spots for the map
 python manage.py runserver 0.0.0.0:8000
 ```
 
-If `.env` already exists, edit it instead of overwriting it. Windows users can activate the environment with `.venv\Scripts\activate`.
+Check it's running at `http://localhost:8000/api/v1/health/`. Django admin is
+at `http://localhost:8000/admin/`.
 
-- Health check: `http://localhost:8000/api/v1/health/`
-- Django admin: `http://localhost:8000/admin/`
+### 2. Start the mobile app
 
-Feature apps live in `accounts/`, `spots/`, `study_sessions/`, and `moderation/`. Shared API utilities live in `common/`; Django configuration lives in `config/`.
-
-## Mobile
-
-In another terminal, from the repository root:
+In a second terminal:
 
 ```sh
 cd mobile
@@ -46,149 +103,115 @@ cp .env.example .env
 npm start
 ```
 
-Scan the QR code with Expo Go, or use `npm run ios` / `npm run android` with a simulator or emulator. `npm run web` provides a browser preview; the native map has a browser fallback.
+Scan the QR code with Expo Go, or press `i` / `a` for a simulator. `npm run
+web` opens a browser preview (the map is replaced by a list there).
 
-Sign up with a username, UCR email, and strong password, then log in. Signup does
-not verify email ownership; that policy is still pending. Discover shows a UCR
-campus map with a pin for every spot from the backend, colored by how busy it
-is right now (green empty, amber some seats, red packed, gray unknown), feature
-filters (Quiet, Outlets, Wi-Fi, Indoor, Group-friendly), and a list of the same
-spots; tap a pin's label or a list row to open the spot. Pins refresh each time
-you return to Discover. Profile loads/saves your real
-account and provides logout. Spot details, favorites (including the
-opening-reminder setting), and busyness check-ins use the real backend. Study Circles lets you
-host, browse, join, and leave real study sessions; reporting and Admin use
-authenticated backend APIs.
-Profile also checks backend health and offers retry.
-
-The map is empty until the database has spots. Run `python manage.py
-seed_demo_spots` from `backend/` after migrations and staff-account setup (and
-again after pulling, if you seeded before). It creates the 11 geotagged UCR
-spots (IDs 1–11) with descriptions and features. Use `--creator YOUR_USERNAME`
-to choose an existing active owner explicitly. The command requires debug mode,
-never overwrites values that are already set (it only fills in missing
-features), and refuses conflicting spot IDs. Coordinates are approximate, and
-opening hours are left unknown because no real schedules have been collected.
-
-### Geotagged spot photos
-
-Each spot page has a **Photos** strip. Tap **Add a photo** to open the camera;
-the photo is tagged with where your phone was when you took it, and it can
-only be uploaded from within 100 m of the spot (the server re-checks this).
-Add an optional caption, then **Upload photo**. Each photo shows who took it,
-when, and how far from the spot's pin. You can delete your own photos; staff
-can delete any. `EXPO_PUBLIC_SIMULATE_CHECKIN_LOCATION=true` also applies here
-for testing away from campus.
-
-Photos are saved in `backend/media/` (ignored by git) and served by Django only
-while `DJANGO_DEBUG=true`. A deployed server needs a separate file host. The
-camera works in Expo Go on a phone; simulators have no real camera.
-
-### Favorites, check-ins, and opening reminders
-
-Open a spot from **Discover** to use these. All three need a running backend
-with the demo spots seeded, and are saved to your account.
-
-- **Favorites:** tap **Save** on a spot. Saved spots appear under **Profile →
-  Favorite spots**, which refreshes whenever you return to Profile.
-- **Busyness check-ins:** tap **Check in here** and pick Empty, Some seats, or
-  Packed. You must be within 100 m of the spot (up to 50 m of GPS error is
-  forgiven); the server re-checks this. Reports expire after one hour, and the
-  card shows the latest current report. To test away from campus, set
-  `EXPO_PUBLIC_SIMULATE_CHECKIN_LOCATION=true` in `mobile/.env` and restart
-  Expo to use the spot's own coordinates instead of GPS. It only applies in dev
-  mode (`__DEV__`) and is ignored in release builds.
-- **Opening reminders:** turn on **Opening reminder** to get a local
-  notification 15 minutes before the spot opens each week. This works only in
-  the iOS/Android app (not the web preview) and only for spots with a weekly
-  schedule. The seeded spots have no hours yet, so reminders stay unavailable
-  until a spot's hours are entered (for example in Django admin). Turning a reminder on also saves the spot to favorites.
-
-The account's reminder setting is the source of truth. Opening a spot schedules
-a missing reminder on this phone (without a permission prompt) or cancels one
-the account no longer wants; if notifications are off on this phone, the spot
-page says so. Logging out from Profile cancels all reminders on the phone.
-Known gap: being signed out automatically when the access token expires does
-not cancel them, so they remain until the next account opens those spots.
-
-### Study Circles
-
-The **Study Circles** tab shows sessions **Happening now** and **Upcoming**;
-**My sessions** narrows it to the ones you host or are going to. Each spot page
-also lists its sessions under **Study sessions here**.
-
-- **Host:** tap **Host a session** (or **Host a session here** on a spot), pick
-  the spot, type a course code such as `CS 180`, and choose when it starts (now
-  or up to 2 hours from now), how long it lasts (30 minutes to 2 hours), and the
-  group size. Group size includes you. You can host one upcoming or in-progress
-  session at a time.
-- **Join or leave:** open a session to see who's going, then tap **Join
-  session** or **Leave session**. Full sessions say so. You can rejoin while
-  there is room.
-- **Cancel:** the host can cancel from the session page after confirming. The
-  session disappears from the lists; its page shows it as cancelled.
-
-A session is shown as happening now from its start time until its end time, and
-drops off the lists once it ends. Statuses update whenever someone uses Study
-Circles; there is no background job. The rules (hosting limit, host counts
-toward the group size) are proposed for team review; see "Study Circles" in
-`docs/api-contract.md`. Session check-in is not part of this feature yet.
-
-`npm start` explicitly targets Expo Go. Google Sign-In/linking entry points are
-disabled while preserving their implementation for a follow-up: native plugin,
-iOS/client configuration, and a development build are still required. The backend
-Google routes use optional `GOOGLE_WEB_CLIENT_ID`; password signup/login does not
-need Google credentials. No OAuth client secrets belong in the mobile app.
-
-Access tokens expire after five minutes. Automatic refresh is deferred; a protected
-API request with an expired token clears credentials and returns to login. Native
-tokens use SecureStore; browser tokens reset on reload. Migration `0004` stops if
-existing nonblank emails collide case-insensitively; resolve those accounts
-explicitly before retrying migrations (see [database notes](docs/database.md)).
-
-The **Admin** tab is available to staff accounts. Create an admin with `python manage.py createsuperuser` from `backend/`, or have an existing administrator grant `is_staff` through Django admin. Sign in with that account's email and password. Ordinary accounts cannot read report logs or perform moderation, even through direct API calls.
-
-For reporting, open **Profile → Report a user**, search/select a real username, enter a reason and optional context, then submit. To report a session, open it from **Study Circles** and tap **Report session** (not shown for your own or cancelled sessions). The authenticated account is always the reporter. Reports and decisions persist across app/server restarts.
-
-Open **Admin → View user and session reports** to inspect details, submitted/received counts, status/type filters, and additional pages. For any pending report, enter a review reason and dismiss it or resolve without restriction. For user reports, suspend (1 hour, 24 hours, 7 days) or ban with confirmation; the report links to its account audit action. For upcoming/in-progress session reports, confirm cancellation. Cancellation preserves the session, reports, and attendance records; actor, time, and full reason remain in the report log. The cancelled session drops off the Study Circles lists, and its page shows that a moderator cancelled it. Account search and standalone suspend/ban/restore also use real records. Reviewed reports cannot be reviewed again; refresh after a concurrent review conflict.
-
-Run `python manage.py migrate` before using reporting. The new user-target/report-audit schema and policies are documented for PR review in `docs/database.md` and `docs/api-contract.md`. Reports never automatically trigger punishment, and report counts are not confirmed violations. RSVP/check-in/reminder cancellation integration and automatic restrictions remain outside this feature.
-
-### Connect a physical phone
+### 3. Use a physical phone
 
 1. Connect the phone and computer to the same Wi-Fi network.
-2. Set `EXPO_PUBLIC_API_URL` in `mobile/.env` to `http://YOUR_COMPUTER_LAN_IP:8000/api/v1`.
-3. Add that IP to the comma-separated `DJANGO_ALLOWED_HOSTS` in `backend/.env`.
-4. Start Django with `runserver 0.0.0.0:8000`, then restart Expo after changing environment variables.
-5. Open `http://YOUR_COMPUTER_LAN_IP:8000/api/v1/health/` in the phone's browser to check connectivity. If it fails, check firewall access and Wi-Fi client isolation.
+2. Find your computer's LAN IP (macOS: `ipconfig getifaddr en0`).
+3. In `mobile/.env`, set `EXPO_PUBLIC_API_URL=http://YOUR_LAN_IP:8000/api/v1`.
+4. In `backend/.env`, add the same IP to `DJANGO_ALLOWED_HOSTS`.
+5. Restart Django (`runserver 0.0.0.0:8000`) and Expo (`npx expo start -c`).
+6. Open `http://YOUR_LAN_IP:8000/api/v1/health/` in the phone's browser. If it
+   doesn't load, check your firewall and whether the Wi-Fi isolates devices.
 
-## Checks
+If login fails with "Fetch request has been canceled", the app can't reach the
+backend: your LAN IP has probably changed, so repeat steps 2–5.
 
-From `backend/`, with the environment activated:
+## Configuration
+
+Both apps read a `.env` file (never commit it). Copy `.env.example` to start.
+
+**`backend/.env`**
+
+| Variable | Purpose |
+| --- | --- |
+| `DJANGO_DEBUG` | `true` for local development. Also needed to serve uploaded photos and to seed demo spots. |
+| `DJANGO_SECRET_KEY` | Required when debug is off; use a unique random value for deployment. |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated hosts, including your LAN IP for phone testing. |
+| `DATABASE_URL` | Blank for SQLite; a PostgreSQL URL for deployment. |
+| `CORS_ALLOWED_ORIGINS` | Browser origins allowed to call the API (web preview only). |
+| `GOOGLE_WEB_CLIENT_ID` | Optional; only for the retained Google sign-in routes. |
+
+**`mobile/.env`**
+
+| Variable | Purpose |
+| --- | --- |
+| `EXPO_PUBLIC_API_URL` | Backend base URL, ending in `/api/v1`. |
+| `EXPO_PUBLIC_SIMULATE_CHECKIN_LOCATION` | `true` to pretend you're at the spot for check-ins and photos (development builds only). |
+
+Restart Expo after changing `mobile/.env`.
+
+## Testing
+
+The project has **355 automated tests**: 171 backend and 184 mobile.
+
+- **Browse every test case:** the [test catalog](docs/testing.md) lists each
+  test by feature, with a link to its code.
+- **See the latest results:** the [Actions tab](https://github.com/AlisaPerales1/cs180-StudyScotty-project-repo/actions/workflows/tests.yml)
+  runs all tests on every push and pull request. Open a run to see a pass/fail
+  table for every test file and test, with failures listed first.
+
+Run them locally:
 
 ```sh
+# backend/, with the virtual environment active
+python manage.py test                       # add -v 2 to list each test
 python manage.py check
 python manage.py makemigrations --check --dry-run
-python manage.py test
-```
 
-From `mobile/`:
-
-```sh
+# mobile/
+npm test                                    # add -- --verbose to list each test
 npm run lint
 npm run typecheck
-npm test -- --runInBand
-npm run check
 ```
 
-## Project documents
+| Suite | Covers |
+| --- | --- |
+| Backend | API endpoints, permissions, validation, the database schema and constraints, GPS proximity, moderation rules |
+| Mobile | Screens (rendered with mocked APIs), API clients, components, and app logic such as hours and busyness |
 
-- [Agent guidance](AGENTS.md)
-- [API contract and pending decisions](docs/api-contract.md)
-- [Database architecture and connection setup](docs/database.md)
-- [Source database ERD](docs/erd.dbml)
-- ERD:
-<img width="5666" height="4571" alt="image" src="https://github.com/user-attachments/assets/1ba78a10-76cd-4b30-b013-21eb759a2b16" />
+After adding or renaming tests, regenerate the catalog with `python3
+scripts/test_catalog.py`; CI fails if it is out of date.
 
+## Documentation
 
-The backend models and migrations implement all 15 ERD tables. Run `python manage.py migrate` from `backend/` to create or update the configured database. A blank `DATABASE_URL` uses SQLite; set a PostgreSQL URL in `backend/.env` to connect to a provisioned server. See the database architecture document for constraints, deletion policies, and remaining feature logic.
+| Document | Contents |
+| --- | --- |
+| [Feature guide](docs/features.md) | How each feature works and how to test it in the app |
+| [API contract](docs/api-contract.md) | Every endpoint: requests, responses, errors, and permissions |
+| [Database design](docs/database.md) | Tables, constraints, deletion rules, and pending decisions |
+| [Test catalog](docs/testing.md) | Every test case, linked to its code |
+| [ERD source](docs/erd.dbml) | Entity relationship diagram (DBML) |
+| [AGENTS.md](AGENTS.md) | Team conventions and decisions still to resolve |
+
+<img width="5666" height="4571" alt="StudyScotty entity relationship diagram" src="https://github.com/user-attachments/assets/1ba78a10-76cd-4b30-b013-21eb759a2b16" />
+
+## Known limitations
+
+- **Session check-in** for Study Circles is not built yet.
+- **Adding new spots** from the app is not built; spots come from
+  `seed_demo_spots` or Django admin.
+- **Opening hours** for the seeded spots are unknown, so opening reminders stay
+  unavailable until hours are entered.
+- **Photos** are served by Django only in debug mode; deployment needs a file
+  host.
+- **Google sign-in** is disabled in Expo Go; it needs a development build.
+- **Email ownership** is not verified at signup.
+- **Access tokens** expire after five minutes and are not refreshed
+  automatically; you're returned to login.
+- `npm run typecheck` reports 5 existing errors in the Google sign-in files.
+
+## Contributing
+
+1. Branch from `main` (for example `yourname-feature`).
+2. Keep changes scoped to one feature. Include migrations for model changes.
+3. Update [docs/api-contract.md](docs/api-contract.md) and
+   [docs/database.md](docs/database.md) when you change the API or schema.
+4. Run the backend and mobile checks above, and regenerate the test catalog if
+   tests changed.
+5. Open a pull request. Record undecided team questions as proposals in the PR
+   rather than treating them as settled.
+
+Never commit `.env` files or secrets.
