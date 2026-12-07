@@ -130,21 +130,45 @@ Reports start `pending`. Staff may transition once to `dismissed` (dismiss) or `
 
 Report review locks the report row and commits the decision and side effect in one transaction. A concurrent/duplicate review returns 409. Account restrictions reuse target-user locking and permission/expiry rules; their `source_report` must target the same user. Staff and superusers cannot be punished through reports. A user report may still be dismissed or resolved without punishment.
 
-Session cancellation locks the target session and permits only `upcoming`/`in_progress` → `cancelled`. It stores the code `admin_report` in the existing short `cancellation_reason`; the full reason, acting admin, time, and target remain on the reviewed report. Sessions, other pending reports, RSVPs, and check-ins are preserved. Existing RSVP/check-in models have no implemented participation APIs to update; future such APIs must reject cancelled sessions, and reminder cancellation integration remains separate work. Cancellation does not suspend the host. Read-only target listings use real users/sessions; ordinary users see usernames only, while staff account search includes email, moderation state, and counts across all report statuses. Session reports count as submitted but do not count as received user reports against a host.
+Session cancellation locks the target session and permits only `upcoming`/`in_progress` → `cancelled`. It stores the code `admin_report` in the existing short `cancellation_reason`; the full reason, acting admin, time, and target remain on the reviewed report. Sessions, other pending reports, RSVPs, and check-ins are preserved. The Study Circles join/leave/cancel APIs reject cancelled sessions; session check-in and reminder cancellation integration remain separate work. Cancellation does not suspend the host. Read-only target listings use real users/sessions; ordinary users see usernames only, while staff account search includes email, moderation state, and counts across all report statuses. Session reports count as submitted but do not count as received user reports against a host.
 
 PostgreSQL row locks serialize competing reviews and session/account changes. SQLite has no row locks and may return a database-locked error under simultaneous writes; no PostgreSQL concurrency guarantee is claimed for SQLite.
+
+## Study Circles (study-sessions PR)
+
+Proposed for PR review; no schema change or migration. The API is in
+`docs/api-contract.md` ("Study Circles").
+
+- **Lifecycle:** `status` follows the clock (`upcoming` → `in_progress` at
+  `starts_at` → `completed` at `ends_at`). `sync_session_statuses()` in
+  `study_sessions/services.py` applies these with two bulk updates whenever a
+  Study Circles route runs; there is still no background job, so stored
+  statuses can lag until the next request. Moderator listings read the stored
+  value. `cancelled` comes from the host (`cancellation_reason`
+  `host_cancelled`) or a moderator (`admin_report`). `no_show` is unused.
+- **Hosting limit:** one `upcoming`/`in_progress` session per creator; joining
+  is not limited. Hosting locks the creator's user row inside the transaction.
+  An active, unlifted `SessionCreationRestriction` (`starts_at` ≤ now <
+  `ends_at`, `lifted_at` null) blocks hosting.
+- **RSVPs and capacity:** creating a session also creates the host's `going`
+  RSVP, so the host takes one capacity slot. Joining locks the session row,
+  counts `going` RSVPs, and creates or reactivates the user's single RSVP
+  (the existing unique session/user constraint). Leaving sets it to
+  `cancelled`; the host cannot leave. Cancelling a session keeps all RSVPs.
+- **Courses:** hosts type a course code; it is normalized (`cs180` → `CS 180`)
+  and `Course` is reused or created with `name` set to the code.
 
 ## Validation and feature boundaries
 
 `SessionCheckIn.clean()` rejects a linked report whose spot or reporter differs from the session spot or check-in user. Django admin calls model validation. Ordinary `save()`, `objects.create()`, bulk operations, and queryset updates do not automatically run `full_clean()`; future write services must validate and transact linked records together, including locking if they can be edited concurrently. Do not treat this cross-table check as a database constraint.
 
-Some domain models remain storage scaffolds; profile, admin account actions, report submission/review, read-only reporting target sessions, and spot reviews, favorites, busyness reports, and read-only hours have feature endpoints. The shared GPS proximity check is `common/proximity.py`; busyness reports use it, and the endpoint sets `expires_at` one hour after the report. Session check-in authorization/windows, atomic RSVP capacity enforcement, email verification/reset on email changes, local reminder scheduling, no-show expiration, and automatic report-triggered moderation blocks still require feature services. No background process changes session states merely because time passes.
+Some domain models remain storage scaffolds; profile, admin account actions, report submission/review, read-only reporting target sessions, and spot reviews, favorites, busyness reports, and read-only hours have feature endpoints. The shared GPS proximity check is `common/proximity.py`; busyness reports use it, and the endpoint sets `expires_at` one hour after the report. Session check-in authorization/windows, email verification/reset on email changes, local reminder scheduling, no-show expiration, and automatic report-triggered moderation blocks still require feature services. No background process changes session states merely because time passes.
 
 ## Decisions still pending
 
 - UCR ownership verification and remediation of blank emails on existing accounts; mobile email login and nonblank case-insensitive email uniqueness are implemented.
-- Whether the one-active/upcoming-session limit applies to creation, participation, or both.
-- Whether the creator consumes an RSVP/capacity slot; session transitions, duplicate check-ins, and cancellation/rejoin policies.
+- Proposed in the Study Circles PR (confirm in review): the one-active/upcoming-session limit applies to hosting only; the creator takes a capacity slot; clock-driven transitions; leave/rejoin while there is room. See "Study Circles" above.
+- Session check-in windows, duplicate check-ins, and no-show behavior.
 - Automatic restriction thresholds/duration, moderation retention, photo provider, and any revisions to the conservative deletion policy.
 
 ## Verification

@@ -52,8 +52,9 @@ Sign up with a username, UCR email, and strong password, then log in. Signup doe
 not verify email ownership; that policy is still pending. Discover shows a UCR
 campus map. Profile loads/saves your real account and provides logout. Favorites
 (including the opening-reminder setting) and busyness check-ins use the real
-backend; spot details still use the mobile fixtures. Study Circles lists real
-backend sessions; reporting and Admin use authenticated backend APIs.
+backend; spot details still use the mobile fixtures. Study Circles lets you
+host, browse, join, and leave real study sessions; reporting and Admin use
+authenticated backend APIs.
 Profile also checks backend health and offers retry.
 
 Discovery currently displays five sample spots, while ratings/reviews use the
@@ -92,6 +93,29 @@ page says so. Logging out from Profile cancels all reminders on the phone.
 Known gap: being signed out automatically when the access token expires does
 not cancel them, so they remain until the next account opens those spots.
 
+### Study Circles
+
+The **Study Circles** tab shows sessions **Happening now** and **Upcoming**;
+**My sessions** narrows it to the ones you host or are going to. Each spot page
+also lists its sessions under **Study sessions here**.
+
+- **Host:** tap **Host a session** (or **Host a session here** on a spot), pick
+  the spot, type a course code such as `CS 180`, and choose when it starts (now
+  or up to 2 hours from now), how long it lasts (30 minutes to 2 hours), and the
+  group size. Group size includes you. You can host one upcoming or in-progress
+  session at a time.
+- **Join or leave:** open a session to see who's going, then tap **Join
+  session** or **Leave session**. Full sessions say so. You can rejoin while
+  there is room.
+- **Cancel:** the host can cancel from the session page after confirming. The
+  session disappears from the lists; its page shows it as cancelled.
+
+A session is shown as happening now from its start time until its end time, and
+drops off the lists once it ends. Statuses update whenever someone uses Study
+Circles; there is no background job. The rules (hosting limit, host counts
+toward the group size) are proposed for team review; see "Study Circles" in
+`docs/api-contract.md`. Session check-in is not part of this feature yet.
+
 `npm start` explicitly targets Expo Go. Google Sign-In/linking entry points are
 disabled while preserving their implementation for a follow-up: native plugin,
 iOS/client configuration, and a development build are still required. The backend
@@ -106,9 +130,9 @@ explicitly before retrying migrations (see [database notes](docs/database.md)).
 
 The **Admin** tab is available to staff accounts. Create an admin with `python manage.py createsuperuser` from `backend/`, or have an existing administrator grant `is_staff` through Django admin. Sign in with that account's email and password. Ordinary accounts cannot read report logs or perform moderation, even through direct API calls.
 
-For reporting, open **Profile → Report a user**, search/select a real username, enter a reason and optional context, then submit. **Study Circles → Report session** uses real sessions already in the database; session creation is still pending. The authenticated account is always the reporter. Reports and decisions persist across app/server restarts.
+For reporting, open **Profile → Report a user**, search/select a real username, enter a reason and optional context, then submit. To report a session, open it from **Study Circles** and tap **Report session** (not shown for your own or cancelled sessions). The authenticated account is always the reporter. Reports and decisions persist across app/server restarts.
 
-Open **Admin → View user and session reports** to inspect details, submitted/received counts, status/type filters, and additional pages. For any pending report, enter a review reason and dismiss it or resolve without restriction. For user reports, suspend (1 hour, 24 hours, 7 days) or ban with confirmation; the report links to its account audit action. For upcoming/in-progress session reports, confirm cancellation. Cancellation preserves the session, reports, and attendance records; actor, time, and full reason remain in the report log. Return to Study Circles to see the saved cancellation. Account search and standalone suspend/ban/restore also use real records. Reviewed reports cannot be reviewed again; refresh after a concurrent review conflict.
+Open **Admin → View user and session reports** to inspect details, submitted/received counts, status/type filters, and additional pages. For any pending report, enter a review reason and dismiss it or resolve without restriction. For user reports, suspend (1 hour, 24 hours, 7 days) or ban with confirmation; the report links to its account audit action. For upcoming/in-progress session reports, confirm cancellation. Cancellation preserves the session, reports, and attendance records; actor, time, and full reason remain in the report log. The cancelled session drops off the Study Circles lists, and its page shows that a moderator cancelled it. Account search and standalone suspend/ban/restore also use real records. Reviewed reports cannot be reviewed again; refresh after a concurrent review conflict.
 
 Run `python manage.py migrate` before using reporting. The new user-target/report-audit schema and policies are documented for PR review in `docs/database.md` and `docs/api-contract.md`. Reports never automatically trigger punishment, and report counts are not confirmed violations. RSVP/check-in/reminder cancellation integration and automatic restrictions remain outside this feature.
 

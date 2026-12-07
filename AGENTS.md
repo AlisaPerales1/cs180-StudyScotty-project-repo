@@ -33,10 +33,10 @@ Mobile app for UCR students to find, post, and rate study spots and join study s
 ## Decisions to resolve
 - Resolved: busyness reports expire after one hour (recorded in `docs/api-contract.md` and `docs/database.md`).
 - Distinguish unknown opening hours from an explicit "always accessible" setting.
-- Decide whether the one-active-or-upcoming-session limit applies to sessions a user creates, joins, or both.
+- Proposed (Study Circles PR, confirm in review): the one-active-or-upcoming-session limit applies to hosting only.
 - Define UCR email ownership verification.
-- Define session lifecycle transitions, check-in windows, cancellation, and no-show behavior.
-- Define RSVP capacity enforcement and duplicate-request behavior.
+- Proposed (Study Circles PR): status follows the clock (upcoming → in_progress → completed) and hosts can cancel. Still to define: session check-in windows and no-show behavior.
+- Proposed (Study Circles PR): the host takes a capacity slot; joins lock the session row; join/leave are idempotent and rejoining is allowed while there is room.
 - Record agreed decisions in the API contract and database design; do not silently treat unresolved choices as settled requirements.
 
 ## Conventions

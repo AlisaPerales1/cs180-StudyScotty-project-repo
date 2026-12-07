@@ -97,6 +97,9 @@ export default function RootLayout() {
           name="spots/[id]/reviews"
           options={hiddenTabOptions}
         />
+
+        <Tabs.Screen name="sessions/new" options={hiddenTabOptions} />
+        <Tabs.Screen name="sessions/[id]" options={hiddenTabOptions} />
       </Tabs>
     </>
   );

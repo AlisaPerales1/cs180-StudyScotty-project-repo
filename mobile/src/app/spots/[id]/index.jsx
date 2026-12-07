@@ -9,6 +9,7 @@ import BusynessCard from '../../../components/BusynessCard';
 import FavoriteButton from '../../../components/FavoriteButton';
 import OpeningHoursCard from '../../../components/OpeningHoursCard';
 import Screen from '../../../components/Screen';
+import SpotSessionsCard from '../../../components/SpotSessionsCard';
 import { addReportToSummary, busynessLabel } from '../../../lib/busyness';
 import { checkInAtSpot } from '../../../lib/checkin';
 import { CHECK_IN_RADIUS_METERS } from '../../../lib/proximity';
@@ -230,6 +231,8 @@ export default function SpotDetailScreen() {
             checkingIn={checkingIn}
             message={checkInMessage}
           />
+
+          <SpotSessionsCard spotId={spot.id} />
 
           <OpeningHoursCard hoursStatus={spot.hours_status} hours={spot.opening_hours} />
 
