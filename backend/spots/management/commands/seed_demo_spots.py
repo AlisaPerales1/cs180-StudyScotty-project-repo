@@ -11,7 +11,7 @@ from django.db import connection, transaction
 from spots.models import Spot
 
 
-# Alisa's geotagged UCR spot list (first drafted in seed_spots.py). IDs 1-5
+# Alisa's geotagged UCR spot list (from her early seed_spots.py draft). IDs 1-5
 # predate the rest and keep their numbers. IDs 8, 10, and 11 (Bourns Hall
 # Atrium, Student Recreation Center Lounge, UCR Botanic Gardens Entrance) were
 # dropped from the demo; don't reuse them for other spots, since some local
