@@ -155,3 +155,46 @@ class SeedDemoSpotsTests(TestCase):
         self.assertEqual(rivera.description, "Main campus library with group study rooms.")
         self.assertTrue(rivera.has_outlets)
         self.assertEqual(Spot.objects.count(), len(DEMO_SPOTS))
+
+
+@override_settings(DEBUG=True)
+class SeedDemoHoursTests(TestCase):
+    def setUp(self):
+        self.staff = get_user_model().objects.create_user(username="admin", email="admin@ucr.edu", is_staff=True)
+
+    def seed(self):
+        call_command("seed_demo_spots", stdout=StringIO())
+
+    def test_every_demo_spot_gets_known_hours(self):
+        self.seed()
+
+        statuses = dict(Spot.objects.values_list("pk", "hours_status"))
+        self.assertNotIn("unknown", statuses.values())
+        self.assertEqual(statuses[4], "always_accessible")  # Bell Tower Lawn
+        self.assertEqual(statuses[9], "always_accessible")  # Surge Building Courtyard
+        self.assertFalse(OpeningHours.objects.filter(spot_id__in=[4, 9]).exists())
+        self.assertEqual(statuses[1], "scheduled")
+
+    def test_library_hours_run_past_midnight_on_weeknights(self):
+        self.seed()
+
+        rivera = {(h.weekday, h.opens_at, h.closes_at, h.closes_next_day)
+                  for h in OpeningHours.objects.filter(spot_id=1)}
+        self.assertEqual(len(rivera), 7)
+        self.assertIn((0, time(7, 30), time(0, 0), True), rivera)       # Monday until midnight
+        self.assertIn((4, time(7, 30), time(18, 0), False), rivera)     # Friday
+        self.assertIn((6, time(13, 0), time(21, 0), False), rivera)     # Sunday
+        self.assertEqual(OpeningHours.objects.filter(spot_id=3).count(), 5)  # weekdays only
+
+    def test_reseeding_keeps_hours_someone_entered(self):
+        Spot.objects.create(pk=1, creator=self.staff, name="Rivera Library",
+                            latitude="33.974100", longitude="-117.328200",
+                            hours_status=Spot.HoursStatus.SCHEDULED)
+        OpeningHours.objects.create(spot_id=1, weekday=2, opens_at=time(10), closes_at=time(12))
+
+        self.seed()
+        self.seed()
+
+        self.assertEqual(list(OpeningHours.objects.filter(spot_id=1).values_list("weekday", "opens_at")),
+                         [(2, time(10))])
+        self.assertEqual(OpeningHours.objects.filter(spot_id=2).count(), 7)
