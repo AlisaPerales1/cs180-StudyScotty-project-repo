@@ -31,6 +31,7 @@ it.each(['/', '/login', '/discovery'])(
       'admin-reports': Placeholder,
       'spots/[id]/index': Placeholder,
       'spots/[id]/reviews': Placeholder,
+      'spots/[id]/photo': Placeholder,
       'sessions/new': Placeholder,
       'sessions/[id]': Placeholder,
     }, { initialUrl });
@@ -57,6 +58,7 @@ it.each(['/report', '/admin-reports'])(
       'admin-reports': Placeholder,
       'spots/[id]/index': Placeholder,
       'spots/[id]/reviews': Placeholder,
+      'spots/[id]/photo': Placeholder,
       'sessions/new': Placeholder,
       'sessions/[id]': Placeholder,
     }, { initialUrl });

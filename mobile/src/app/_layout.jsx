@@ -98,6 +98,8 @@ export default function RootLayout() {
           options={hiddenTabOptions}
         />
 
+        <Tabs.Screen name="spots/[id]/photo" options={hiddenTabOptions} />
+
         <Tabs.Screen name="sessions/new" options={hiddenTabOptions} />
         <Tabs.Screen name="sessions/[id]" options={hiddenTabOptions} />
       </Tabs>

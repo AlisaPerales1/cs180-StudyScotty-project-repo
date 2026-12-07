@@ -50,21 +50,39 @@ Scan the QR code with Expo Go, or use `npm run ios` / `npm run android` with a s
 
 Sign up with a username, UCR email, and strong password, then log in. Signup does
 not verify email ownership; that policy is still pending. Discover shows a UCR
-campus map. Profile loads/saves your real account and provides logout. Favorites
-(including the opening-reminder setting) and busyness check-ins use the real
-backend; spot details still use the mobile fixtures. Study Circles lets you
+campus map with a pin for every spot from the backend, colored by how busy it
+is right now (green empty, amber some seats, red packed, gray unknown), feature
+filters (Quiet, Outlets, Wi-Fi, Indoor, Group-friendly), and a list of the same
+spots; tap a pin's label or a list row to open the spot. Pins refresh each time
+you return to Discover. Profile loads/saves your real
+account and provides logout. Spot details, favorites (including the
+opening-reminder setting), and busyness check-ins use the real backend. Study Circles lets you
 host, browse, join, and leave real study sessions; reporting and Admin use
 authenticated backend APIs.
 Profile also checks backend health and offers retry.
 
-Discovery currently displays five sample spots, while ratings/reviews use the
-real backend. For a fresh local database, run `python manage.py seed_demo_spots`
-from `backend/` after migrations and staff-account setup. This creates matching
-spot IDs (1–5) so reviews, favorites, and busyness check-ins work. Use
-`--creator YOUR_USERNAME` to choose an existing active owner explicitly. The
-command requires debug mode, preserves existing matching records, and refuses
-conflicting spot IDs. It does not add reviews or copy the mobile fixtures'
-made-up opening hours.
+The map is empty until the database has spots. Run `python manage.py
+seed_demo_spots` from `backend/` after migrations and staff-account setup (and
+again after pulling, if you seeded before). It creates the 11 geotagged UCR
+spots (IDs 1–11) with descriptions and features. Use `--creator YOUR_USERNAME`
+to choose an existing active owner explicitly. The command requires debug mode,
+never overwrites values that are already set (it only fills in missing
+features), and refuses conflicting spot IDs. Coordinates are approximate, and
+opening hours are left unknown because no real schedules have been collected.
+
+### Geotagged spot photos
+
+Each spot page has a **Photos** strip. Tap **Add a photo** to open the camera;
+the photo is tagged with where your phone was when you took it, and it can
+only be uploaded from within 100 m of the spot (the server re-checks this).
+Add an optional caption, then **Upload photo**. Each photo shows who took it,
+when, and how far from the spot's pin. You can delete your own photos; staff
+can delete any. `EXPO_PUBLIC_SIMULATE_CHECKIN_LOCATION=true` also applies here
+for testing away from campus.
+
+Photos are saved in `backend/media/` (ignored by git) and served by Django only
+while `DJANGO_DEBUG=true`. A deployed server needs a separate file host. The
+camera works in Expo Go on a phone; simulators have no real camera.
 
 ### Favorites, check-ins, and opening reminders
 
@@ -83,8 +101,8 @@ with the demo spots seeded, and are saved to your account.
 - **Opening reminders:** turn on **Opening reminder** to get a local
   notification 15 minutes before the spot opens each week. This works only in
   the iOS/Android app (not the web preview) and only for spots with a weekly
-  schedule; those schedules currently come from the mobile fixtures and are
-  made up. Turning a reminder on also saves the spot to favorites.
+  schedule. The seeded spots have no hours yet, so reminders stay unavailable
+  until a spot's hours are entered (for example in Django admin). Turning a reminder on also saves the spot to favorites.
 
 The account's reminder setting is the source of truth. Opening a spot schedules
 a missing reminder on this phone (without a permission prompt) or cancels one

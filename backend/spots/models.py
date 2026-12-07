@@ -73,7 +73,27 @@ class SpotPhoto(models.Model):
     )
     storage_key = models.CharField(max_length=500)
     caption = models.CharField(max_length=250, blank=True)
+    # Where the phone was when the photo was taken. Null only for photos stored
+    # before geotagging; the upload endpoint always sets both.
+    latitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+    )
+    longitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+    )
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["spot", "created_at"], name="spot_photo_spot_time_idx")]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(latitude__isnull=True, longitude__isnull=True)
+                | Q(latitude__gte=-90, latitude__lte=90, longitude__gte=-180, longitude__lte=180),
+                name="spot_photo_geotag_valid",
+            ),
+        ]
 
 
 class OpeningHours(models.Model):

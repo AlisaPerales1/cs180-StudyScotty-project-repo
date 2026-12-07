@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { BUSYNESS_LEVELS, formatTimeAgo } from '../lib/busyness';
+import { BUSYNESS_COLORS, BUSYNESS_LEVELS, formatTimeAgo } from '../lib/busyness';
 import { CHECK_IN_RADIUS_METERS } from '../lib/proximity';
 import ActionButton from './ActionButton';
-
-const LEVEL_COLORS = { empty: '#1e7d4f', some_seats: '#b7791f', packed: '#c0392b' };
 
 /**
  * Current busyness plus the check-in flow (pick a level, then check in).
@@ -25,7 +23,7 @@ export default function BusynessCard({ summary, onCheckIn, checkingIn, message, 
       <Text style={styles.heading}>How busy is it?</Text>
       {summary ? (
         <View style={styles.summary}>
-          <Text style={[styles.level, { color: LEVEL_COLORS[summary.level] }]}>Right now: {summary.label}</Text>
+          <Text style={[styles.level, { color: BUSYNESS_COLORS[summary.level] }]}>Right now: {summary.label}</Text>
           <Text style={styles.muted}>
             Updated {formatTimeAgo(summary.reportedAt, now)} · {summary.recentCount} check-in{summary.recentCount === 1 ? '' : 's'} in the last hour
           </Text>

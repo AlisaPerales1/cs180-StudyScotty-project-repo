@@ -5,10 +5,21 @@ export const API_BASE_URL = (
   'http://localhost:8000/api/v1'
 ).replace(/\/+$/, '');
 
-// General API request helper
-async function apiRequest(path, options = {}, authenticated = true) {
+const DEFAULT_TIMEOUT_MS = 8000;
+/** Photo uploads can take a while on a phone connection. */
+const UPLOAD_TIMEOUT_MS = 60000;
+
+/**
+ * General API request helper. Pass timeoutMs in options to change the 8 s limit.
+ * @param {string} path
+ * @param {RequestInit & { timeoutMs?: number }} [options]
+ * @param {boolean} [authenticated]
+ */
+async function apiRequest(path, { timeoutMs = DEFAULT_TIMEOUT_MS, ...options } = {}, authenticated = true) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // fetch sets the multipart boundary itself, so form bodies get no Content-Type here.
+  const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
 
   try {
     const token = authenticated ? await getAccessToken() : null;
@@ -19,7 +30,7 @@ async function apiRequest(path, options = {}, authenticated = true) {
       headers: {
         Accept: 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options.body !== undefined
+        ...(options.body !== undefined && !isForm
           ? { 'Content-Type': 'application/json' }
           : {}),
         ...options.headers,
@@ -97,6 +108,11 @@ export async function apiPatch(path, data) {
 
 export async function apiPut(path, data) {
   return apiRequest(path, { method: 'PUT', body: JSON.stringify(data) });
+}
+
+/** POST multipart/form-data, e.g. a photo upload. @param {string} path @param {FormData} form */
+export async function apiPostForm(path, form) {
+  return apiRequest(path, { method: 'POST', body: form, timeoutMs: UPLOAD_TIMEOUT_MS });
 }
 
 export async function apiDelete(path) {

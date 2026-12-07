@@ -1,8 +1,8 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { createSession } from '../../api/sessions';
-import { MOCK_SPOTS } from '../../api/spots';
+import { listSpots } from '../../api/spots';
 import ActionButton from '../../components/ActionButton';
 import Screen from '../../components/Screen';
 import {
@@ -34,7 +34,9 @@ export default function NewSessionScreen() {
   const params = useLocalSearchParams();
   const presetSpot = Number(Array.isArray(params.spot) ? params.spot[0] : params.spot);
 
-  // Spot names come from the mobile fixtures, whose IDs match the backend demo spots.
+  const [spots, setSpots] = useState(/** @type {import('../../api/spots').SpotPin[] | null} */ (null));
+  const [spotsError, setSpotsError] = useState('');
+  const [spotsAttempt, setSpotsAttempt] = useState(0);
   const [spotId, setSpotId] = useState(/** @type {number | null} */ (null));
   const [courseCode, setCourseCode] = useState('');
   const [startIn, setStartIn] = useState(START_OPTIONS[0].minutes);
@@ -45,13 +47,29 @@ export default function NewSessionScreen() {
 
   // Tab screens stay mounted, so start a fresh form each time this one opens.
   useFocusEffect(useCallback(() => {
-    setSpotId(MOCK_SPOTS.some((spot) => spot.id === presetSpot) ? presetSpot : null);
+    setSpotId(Number.isInteger(presetSpot) && presetSpot > 0 ? presetSpot : null);
     setCourseCode('');
     setStartIn(START_OPTIONS[0].minutes);
     setLength(LENGTH_OPTIONS[1].minutes);
     setCapacity(DEFAULT_CAPACITY);
     setError('');
   }, [presetSpot]));
+
+  // Spots load once per visit; "Try again" bumps spotsAttempt.
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setSpotsError('');
+    listSpots()
+      .then((data) => {
+        if (!active) return;
+        setSpots(data);
+        // Drop a preset spot that doesn't exist.
+        setSpotId((current) => (data.some((spot) => spot.id === current) ? current : null));
+      })
+      .catch((err) => { if (active) setSpotsError(err.message || 'Could not load study spots.'); });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spotsAttempt]));
 
   const submit = async () => {
     if (spotId == null) { setError('Choose a spot.'); return; }
@@ -80,11 +98,20 @@ export default function NewSessionScreen() {
 
       <View style={styles.card}>
         <Text style={styles.label}>Spot</Text>
-        <View accessibilityRole="radiogroup" style={styles.choices}>
-          {MOCK_SPOTS.map((spot) => (
-            <Choice key={spot.id} label={spot.name} selected={spotId === spot.id} onPress={() => setSpotId(spot.id)} disabled={saving} />
-          ))}
-        </View>
+        {spotsError && !spots ? (
+          <View style={styles.choices}>
+            <Text>Could not load study spots. {spotsError}</Text>
+            <ActionButton title="Try again" variant="secondary" onPress={() => setSpotsAttempt((value) => value + 1)} />
+          </View>
+        ) : !spots ? (
+          <ActivityIndicator accessibilityLabel="Loading study spots" />
+        ) : (
+          <View accessibilityRole="radiogroup" style={styles.choices}>
+            {spots.map((spot) => (
+              <Choice key={spot.id} label={spot.name} selected={spotId === spot.id} onPress={() => setSpotId(spot.id)} disabled={saving} />
+            ))}
+          </View>
+        )}
 
         <Text style={styles.label}>Course</Text>
         <TextInput
