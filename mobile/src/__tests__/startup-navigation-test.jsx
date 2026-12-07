@@ -31,6 +31,8 @@ it.each(['/', '/login', '/discovery'])(
       'admin-reports': Placeholder,
       'spots/[id]/index': Placeholder,
       'spots/[id]/reviews': Placeholder,
+      'sessions/new': Placeholder,
+      'sessions/[id]': Placeholder,
     }, { initialUrl });
 
     expect(screen).toHavePathname('/login');
@@ -55,6 +57,8 @@ it.each(['/report', '/admin-reports'])(
       'admin-reports': Placeholder,
       'spots/[id]/index': Placeholder,
       'spots/[id]/reviews': Placeholder,
+      'sessions/new': Placeholder,
+      'sessions/[id]': Placeholder,
     }, { initialUrl });
 
     expect(screen).toHavePathname(initialUrl);

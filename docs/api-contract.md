@@ -21,7 +21,7 @@ Django admin is available separately at `/admin/` and uses Django session authen
 
 ## Reserved feature prefixes
 
-These URL includes define feature ownership. Accounts implements signup/login, retained Google routes, and `me/`; spots implements reviews, favorites, busyness check-ins, and read-only hours; moderation implements the account actions below; other feature endpoints remain pending:
+These URL includes define feature ownership. Accounts implements signup/login, retained Google routes, and `me/`; spots implements reviews, favorites, busyness check-ins, and read-only hours; study_sessions implements Study Circles (hosting, listing, joining, leaving, and host cancellation); moderation implements the account actions below; other feature endpoints remain pending:
 
 | Prefix | Owner app | Scope |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ These URL includes define feature ownership. Accounts implements signup/login, r
 
 For each endpoint, document the method/path, request and response examples, status codes, field validation, permissions, and side effects. Define authentication and error formatting. DRF's configured default pagination uses `count`, `next`, `previous`, and `results`, with a page size of 20; list views must opt into the appropriate generic views or pagination helper.
 
-Resolve and document UCR email ownership verification, unknown versus always-accessible hours, session limit scope, session lifecycle/check-in windows, and atomic RSVP capacity enforcement and duplicate behavior. Other feature endpoints and payloads remain pending their relevant decisions.
+Resolve and document UCR email ownership verification, unknown versus always-accessible hours, and session check-in windows/no-show behavior. Session limit scope, lifecycle, and RSVP capacity/duplicate behavior are proposed in "Study Circles" below for PR review. Other feature endpoints and payloads remain pending their relevant decisions.
 
 ## Account field alignment
 
@@ -433,6 +433,96 @@ creation and is not part of this endpoint.
 The mobile adapters `api/favorites.js` and `api/busyness.js` use these
 routes. The app does not call the hours route yet: spot details and hours still
 come from the mobile spot fixtures until the spot list/detail routes exist.
+
+## Study Circles (study sessions)
+
+**Proposed for PR review.** These rules settle decisions that were listed as
+pending; the team should confirm them in the Study Circles PR.
+
+Paths are relative to `/api/v1/study-sessions/`. Every route requires an
+authenticated, active, unrestricted account (401 logged out, 403
+disabled/suspended/banned). Writes accept JSON only (415 otherwise);
+session-authenticated writes require CSRF. Unknown body keys return 400 with
+`"Unknown field."`. The host, RSVP owner, status, and timestamps come from the
+authenticated user and the server, never from the body.
+
+| Method/path | Result |
+| --- | --- |
+| GET `` | 200, paginated in-progress and upcoming sessions, soonest start first (in-progress sessions come first). |
+| POST `` | 201 with the new session (detail format). The host is automatically going. |
+| GET `{id}/` | 200 with one session in any state, including who is going; 404 if absent. |
+| POST `{id}/join/` | 200 with the session. Idempotent; rejoining after leaving is allowed while there is room. |
+| POST `{id}/leave/` | 200 with the session. Idempotent. The host cannot leave (409); they cancel instead. |
+| POST `{id}/cancel/` | 200 with the session. Host only (403 for others). |
+
+GET filters (optional, combinable; invalid values return 400):
+`status=in_progress|upcoming`, `spot={spot_id}`, and `mine=true` (sessions the
+caller hosts or is going to).
+
+### Lifecycle
+
+`status` follows the clock: `upcoming` until `starts_at`, `in_progress` until
+`ends_at`, then `completed`. There is no background job; the server brings
+statuses up to date whenever a Study Circles route is used, so a session
+created with a start time of now is `in_progress` immediately. `cancelled` is
+set by the host (`cancellation_reason: "host_cancelled"`) or by a moderator
+(`"admin_report"`, see reports below). Only `upcoming` and `in_progress`
+sessions can be joined, left, or cancelled; anything else returns 409 with a
+`detail` message. Cancellation keeps RSVPs for the record. `no_show` and
+session check-ins are not part of this feature.
+
+### POST `` (host a session)
+
+```json
+{"spot": 1, "course_code": "CS 180", "starts_at": "2026-12-06T21:00:00Z", "ends_at": "2026-12-06T22:00:00Z", "capacity": 4}
+```
+
+| Field | Rules |
+| --- | --- |
+| `spot` | JSON integer ID of an existing spot. |
+| `course_code` | Department letters plus a number, e.g. `cs180` or `MATH 9A`. Normalized to `CS 180`; the course is reused or created. |
+| `starts_at` | No earlier than 5 minutes ago (so "start now" works) and at most 7 days ahead. |
+| `ends_at` | 15 minutes to 2 hours after `starts_at`. |
+| `capacity` | JSON integer 2–20. It is the whole group size: **the host takes one slot**. |
+
+A user can **host one upcoming or in-progress session at a time** (409
+otherwise); joining other sessions is not limited. An active, unlifted
+`SessionCreationRestriction` blocks hosting with 403.
+
+### Session object
+
+List items:
+
+```json
+{
+  "id": 12,
+  "title": "CS 180 at Rivera Library",
+  "course": {"code": "CS 180"},
+  "spot": {"id": 1, "name": "Rivera Library"},
+  "host": {"username": "scotty"},
+  "starts_at": "2026-12-06T21:00:00Z",
+  "ends_at": "2026-12-06T22:00:00Z",
+  "capacity": 4,
+  "going_count": 2,
+  "status": "in_progress",
+  "cancellation_reason": "",
+  "is_host": false,
+  "my_rsvp": "going"
+}
+```
+
+`going_count` includes the host. `my_rsvp` is the caller's RSVP status
+(`going`, `cancelled`) or null. The detail format (GET `{id}/`, POST responses)
+adds `"attendees": [{"username": "scotty"}, ...]`: the usernames going, in the
+order they joined.
+
+### Capacity and concurrency
+
+Join locks the session row before counting going RSVPs, so two people cannot
+take the last slot at the same time (PostgreSQL; SQLite serializes writes
+instead). A full session returns 409 `{"detail": "This session is full."}`.
+Hosting locks the host's user row so two simultaneous requests cannot both pass
+the one-session check.
 
 ## Admin account moderation
 
