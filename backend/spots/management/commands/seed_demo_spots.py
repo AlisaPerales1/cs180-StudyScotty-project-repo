@@ -1,5 +1,6 @@
 """Create the demo study spots shown on the app's campus map (DEBUG only)."""
 
+from datetime import time
 from decimal import Decimal
 
 from django.conf import settings
@@ -8,7 +9,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.core.management.color import no_style
 from django.db import connection, transaction
 
-from spots.models import Spot
+from spots.models import OpeningHours, Spot
 
 
 # Alisa's geotagged UCR spot list (from her early seed_spots.py draft). IDs 1-5
@@ -16,8 +17,7 @@ from spots.models import Spot
 # Atrium, Student Recreation Center Lounge, UCR Botanic Gardens Entrance) were
 # dropped from the demo; don't reuse them for other spots, since some local
 # databases have them. Coordinates are approximate: verify on site before
-# relying on real GPS for check-ins. Hours are left unknown because no real
-# schedules have been collected.
+# relying on real GPS for check-ins.
 DEMO_SPOTS = [
     # (id, name, latitude, longitude, description, noise, outlets, wifi, indoor, group-friendly)
     (1, "Rivera Library", "33.974100", "-117.328200",
@@ -39,6 +39,55 @@ DEMO_SPOTS = [
 ]
 
 FEATURE_FIELDS = ("description", "noise_level", "has_outlets", "has_wifi", "is_indoor", "is_group_friendly")
+
+MON_THU, FRI, SAT, SUN = (0, 1, 2, 3), (4,), (5,), (6,)  # weekday 0 = Monday
+WEEKDAYS, EVERY_DAY = (0, 1, 2, 3, 4), (0, 1, 2, 3, 4, 5, 6)
+MIDNIGHT = "00:00"
+
+# Weekly opening hours: (weekdays, opens, closes). A closing time at or before
+# the opening time means the spot closes after midnight.
+# Libraries: regular Fall 2026 hours from https://library.ucr.edu/hours.
+LIBRARY_HOURS = [(MON_THU, "07:30", MIDNIGHT), (FRI, "07:30", "18:00"), (SAT, "09:00", "17:00"), (SUN, "13:00", "21:00")]
+# Estimated weekday building hours: these buildings publish no study-space hours.
+BUILDING_HOURS = [(WEEKDAYS, "07:00", "22:00")]
+DEMO_HOURS = {
+    1: LIBRARY_HOURS,
+    2: LIBRARY_HOURS,
+    3: BUILDING_HOURS,
+    5: BUILDING_HOURS,
+    # Academic-year hours from https://highlanderunionbuilding.ucr.edu/faq.
+    6: [(EVERY_DAY, "08:00", "23:00")],
+    7: BUILDING_HOURS,
+}
+# Outdoor spots (4 Bell Tower Lawn, 9 Surge Building Courtyard) are open all day.
+ALWAYS_ACCESSIBLE = {4, 9}
+
+
+def seed_hours(spot):
+    """Give a spot with unknown hours its demo schedule. Returns True if it changed.
+
+    Hours someone already entered (any status other than unknown, or existing
+    intervals) are kept.
+    """
+    if spot.hours_status != Spot.HoursStatus.UNKNOWN or spot.opening_hours.exists():
+        return False
+    if spot.pk in ALWAYS_ACCESSIBLE:
+        spot.hours_status = Spot.HoursStatus.ALWAYS_ACCESSIBLE
+    elif spot.pk in DEMO_HOURS:
+        spot.hours_status = Spot.HoursStatus.SCHEDULED
+        OpeningHours.objects.bulk_create(
+            OpeningHours(
+                spot=spot, weekday=weekday,
+                opens_at=time.fromisoformat(opens), closes_at=time.fromisoformat(closes),
+                closes_next_day=closes <= opens,
+            )
+            for weekdays, opens, closes in DEMO_HOURS[spot.pk]
+            for weekday in weekdays
+        )
+    else:
+        return False
+    spot.save(update_fields=["hours_status", "updated_at"])
+    return True
 
 
 class Command(BaseCommand):
@@ -63,17 +112,19 @@ class Command(BaseCommand):
             if spot:
                 if (spot.name, spot.latitude, spot.longitude) != (name, Decimal(latitude), Decimal(longitude)):
                     raise CommandError(f"Spot ID {spot_id} belongs to a different location; no changes were saved.")
-                # Spots seeded before features existed get them; anything already set is kept.
+                # Spots seeded before features or hours existed get them; anything already set is kept.
                 missing = [field for field in FEATURE_FIELDS if getattr(spot, field) in (None, "")]
                 for field in missing:
                     setattr(spot, field, values[field])
                 if missing:
                     spot.save(update_fields=[*missing, "updated_at"])
+                if seed_hours(spot) or missing:
                     filled_count += 1
                 continue
             if Spot.objects.filter(name=name).exists():
                 raise CommandError(f"{name} already has a different ID; no changes were saved.")
-            Spot.objects.create(pk=spot_id, name=name, latitude=latitude, longitude=longitude, creator=creator, **values)
+            spot = Spot.objects.create(pk=spot_id, name=name, latitude=latitude, longitude=longitude, creator=creator, **values)
+            seed_hours(spot)
             created_count += 1
         # Explicit fixture IDs must not leave PostgreSQL's sequence behind.
         with connection.cursor() as cursor:

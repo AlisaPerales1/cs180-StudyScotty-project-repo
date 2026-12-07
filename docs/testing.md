@@ -13,17 +13,17 @@ pull request, with a pass/fail table for each test.
 | Backend (Django) | [Accounts: signup, login, profile](#accounts-signup-login-profile) | 28 |
 | Backend (Django) | [Common: health, database schema, GPS proximity](#common-health-database-schema-gps-proximity) | 15 |
 | Backend (Django) | [Moderation: account actions and abuse reports](#moderation-account-actions-and-abuse-reports) | 27 |
-| Backend (Django) | [Spots: map, photos, reviews, favorites, busyness, hours](#spots-map-photos-reviews-favorites-busyness-hours) | 70 |
+| Backend (Django) | [Spots: map, photos, reviews, favorites, busyness, hours](#spots-map-photos-reviews-favorites-busyness-hours) | 73 |
 | Backend (Django) | [Study Circles: hosting, joining, leaving, cancelling](#study-circles-hosting-joining-leaving-cancelling) | 31 |
 | Mobile (Jest) | [Screens](#mobile-screens) | 44 |
 | Mobile (Jest) | [API clients](#mobile-api-clients) | 44 |
 | Mobile (Jest) | [Components](#mobile-components) | 15 |
 | Mobile (Jest) | [Logic helpers](#mobile-logic-helpers) | 81 |
-| **Total** | | **355** |
+| **Total** | | **358** |
 
 ## Backend (Django)
 
-171 tests. Run from `backend/`: `python manage.py test`.
+174 tests. Run from `backend/`: `python manage.py test`.
 
 ### Accounts: signup, login, profile
 
@@ -214,6 +214,12 @@ pull request, with a pass/fail table for each test.
 
 - [Creates every geotagged spot with features](../backend/spots/test_spot_map.py#L138)
 - [Fills missing features without overwriting](../backend/spots/test_spot_map.py#L146)
+
+**[SeedDemoHoursTests](../backend/spots/test_spot_map.py#L168)** · `backend/spots/test_spot_map.py`
+
+- [Every demo spot gets known hours](../backend/spots/test_spot_map.py#L168)
+- [Library hours run past midnight on weeknights](../backend/spots/test_spot_map.py#L178)
+- [Reseeding keeps hours someone entered](../backend/spots/test_spot_map.py#L189)
 
 **[SpotPhotoTests](../backend/spots/test_spot_photos.py#L48)** · `backend/spots/test_spot_photos.py`
 

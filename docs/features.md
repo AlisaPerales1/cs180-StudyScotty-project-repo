@@ -50,11 +50,20 @@ open the spot. Pins refresh each time you return to Discover.
 The map is empty until the database has spots. Run `python manage.py
 seed_demo_spots` from `backend/` after migrations and creating a staff account
 (and again after pulling, if you seeded before). It creates 8 geotagged UCR
-spots (IDs 1–7 and 9) with descriptions and features. Use `--creator
-YOUR_USERNAME` to choose the owner. The command requires debug mode, never
-overwrites values that are already set (it only fills in missing features), and
-refuses conflicting spot IDs. Coordinates are approximate, and opening hours
-are left unknown because no real schedules have been collected.
+spots (IDs 1–7 and 9) with descriptions, features, and opening hours. Use
+`--creator YOUR_USERNAME` to choose the owner. The command requires debug mode,
+never overwrites values that are already set (it only fills in missing
+features and hours), and refuses conflicting spot IDs. Coordinates are
+approximate.
+
+| Spot | Opening hours |
+| --- | --- |
+| Rivera Library, Orbach Science Library | Mon–Thu 7:30 a.m.–midnight, Fri 7:30 a.m.–6 p.m., Sat 9 a.m.–5 p.m., Sun 1–9 p.m. ([UCR Library](https://library.ucr.edu/hours), Fall 2026) |
+| Highlander Union Building (HUB) | Daily 8 a.m.–11 p.m. ([HUB FAQ](https://highlanderunionbuilding.ucr.edu/faq), academic year) |
+| Student Success Center, UTLF, Costo Hall Lounge | Mon–Fri 7 a.m.–10 p.m. (estimated; no posted hours) |
+| Bell Tower Lawn, Surge Building Courtyard | Open 24 hours (outdoor) |
+
+Change hours in Django admin; re-running the seed keeps them.
 
 The web preview shows the list but not the native map.
 
@@ -94,10 +103,9 @@ All three need a running backend with spots, and are saved to your account.
   builds only; it also applies to photos).
 - **Opening reminders:** turn on **Opening reminder** to get a local
   notification 15 minutes before the spot opens each week. This works only in
-  the iOS/Android app and only for spots with a weekly schedule. The seeded
-  spots have no hours yet, so reminders stay unavailable until hours are
-  entered (for example in Django admin). Turning a reminder on also saves the
-  spot to favorites.
+  the iOS/Android app and only for spots with a weekly schedule: every seeded
+  indoor spot has one. Outdoor spots are open 24 hours, so they have no opening
+  to remind you about. Turning a reminder on also saves the spot to favorites.
 
 The account's reminder setting is the source of truth. Opening a spot schedules
 a missing reminder on this phone (without a permission prompt) or cancels one

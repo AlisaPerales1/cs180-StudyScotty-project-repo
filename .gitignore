@@ -19,3 +19,7 @@ web-build/
 .DS_Store
 .vscode/
 .idea/
+
+# Test coverage output
+.coverage
+htmlcov/

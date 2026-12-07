@@ -141,7 +141,7 @@ Restart Expo after changing `mobile/.env`.
 
 ## Testing
 
-The project has **355 automated tests**: 171 backend and 184 mobile.
+The project has **358 automated tests**: 174 backend and 184 mobile.
 
 - **Browse every test case:** the [test catalog](docs/testing.md) lists each
   test by feature, with a link to its code.
@@ -192,8 +192,8 @@ scripts/test_catalog.py`; CI fails if it is out of date.
   `seed_demo_spots` or Django admin. Early drafts of the screen and its
   nearby-duplicate check: `git show 962ec76:week6skeletion.py` and
   `git show 962ec76:week6backend`.
-- **Opening hours** for the seeded spots are unknown, so opening reminders stay
-  unavailable until hours are entered.
+- **Opening hours** for the Student Success Center, UTLF, and Costo Hall are
+  estimated (UCR posts none); library and HUB hours come from UCR's sites.
 - **Photos** are served by Django only in debug mode; deployment needs a file
   host.
 - **Google sign-in** is disabled in Expo Go; it needs a development build.
