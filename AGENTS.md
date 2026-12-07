@@ -37,6 +37,7 @@ Mobile app for UCR students to find, post, and rate study spots and join study s
 - Define UCR email ownership verification.
 - Proposed (Study Circles PR): status follows the clock (upcoming → in_progress → completed) and hosts can cancel. Still to define: session check-in windows and no-show behavior.
 - Proposed (Study Circles PR): the host takes a capacity slot; joins lock the session row; join/leave are idempotent and rejoining is allowed while there is room.
+- Proposed (spot-map PR): geotagged photos must be taken within the check-in radius; JPEG/PNG up to 5 MB; uploader or staff can delete; `/media/` is served by Django only in debug. Still to choose: the production photo host.
 - Record agreed decisions in the API contract and database design; do not silently treat unresolved choices as settled requirements.
 
 ## Conventions

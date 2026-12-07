@@ -15,7 +15,7 @@ All relationships to users use `settings.AUTH_USER_MODEL`. Django's built-in aut
 
 `User` retains `AbstractUser`. Mobile login uses email/password; admin and development basic authentication still use username/password. Email is required by model/admin validation. Migration `0004_unique_login_email` adds a unique index on `Lower(email)` for nonblank emails, preventing concurrent/case-variant duplicates. Signup trims and lowercases email and enforces `@ucr.edu`; domain validation is not ownership verification. Legacy blank emails remain allowed at the database level so existing users and developer fixtures are not rewritten. Existing users are not rewritten or automatically verified. Passwords use Django hashing. Profiles are explicit one-to-one records; creating a user does not automatically create a profile. The profile API reads a missing profile as empty study preferences and creates the row on a valid preferences update. Profile updates do not change the schema.
 
-Optional text uses empty strings following Django conventions, including inherited first/last names, descriptions, storage keys, comments, and cancellation reasons. Unknown noise and amenity values remain SQL NULL, as in the ERD. Photos are storage references; no upload provider is configured.
+Optional text uses empty strings following Django conventions, including inherited first/last names, descriptions, storage keys, comments, and cancellation reasons. Unknown noise and amenity values remain SQL NULL, as in the ERD. Photos are storage references: `storage_key` is the file name in Django's default storage (`MEDIA_ROOT` in development). See "Geotagged spot photos" below.
 
 `UserProfile.study_preferences` also stores the profile bio/description used
 by the frontend. It is optional plain text stored as an empty string when
@@ -158,18 +158,27 @@ Proposed for PR review; no schema change or migration. The API is in
 - **Courses:** hosts type a course code; it is normalized (`cs180` → `CS 180`)
   and `Course` is reused or created with `name` set to the code.
 
+## Geotagged spot photos (spot-map PR)
+
+Migration `spots.0003_spot_photo_geotag` adds nullable `latitude`/`longitude` (decimal 9,6) to `SpotPhoto`, an index on `(spot, created_at)` for newest-first listing, and the check constraint `spot_photo_geotag_valid` (both null, or both in range). Null is only for rows stored before geotagging; the upload endpoint always sets both from the phone's position when the photo was taken.
+
+The upload service checks the file type (JPEG/PNG by its first bytes), the 5 MB limit, and the shared proximity check in `common/proximity.py`, then saves the file as `spot_photos/<spot_id>/<random>.jpg|png` and creates the row; if the row cannot be created, the file is removed. Deleting a photo deletes the row and, after commit, the file. Deleting a spot cascades its photo rows but does not remove the files from storage.
+
+Proposed for PR review: photos must be taken within the check-in radius; JPEG/PNG up to 5 MB; the uploader or staff may delete; image URLs under `/media/` are served without authentication, and only while `DEBUG` is on (a deployment needs a real file host).
+
 ## Validation and feature boundaries
 
 `SessionCheckIn.clean()` rejects a linked report whose spot or reporter differs from the session spot or check-in user. Django admin calls model validation. Ordinary `save()`, `objects.create()`, bulk operations, and queryset updates do not automatically run `full_clean()`; future write services must validate and transact linked records together, including locking if they can be edited concurrently. Do not treat this cross-table check as a database constraint.
 
-Some domain models remain storage scaffolds; profile, admin account actions, report submission/review, read-only reporting target sessions, and spot reviews, favorites, busyness reports, and read-only hours have feature endpoints. The shared GPS proximity check is `common/proximity.py`; busyness reports use it, and the endpoint sets `expires_at` one hour after the report. Session check-in authorization/windows, email verification/reset on email changes, local reminder scheduling, no-show expiration, and automatic report-triggered moderation blocks still require feature services. No background process changes session states merely because time passes.
+Some domain models remain storage scaffolds; profile, admin account actions, report submission/review, read-only reporting target sessions, and the spot map list/detail, geotagged spot photos, spot reviews, favorites, busyness reports, and read-only hours have feature endpoints. The shared GPS proximity check is `common/proximity.py`; busyness reports and photo uploads use it, and the endpoint sets `expires_at` one hour after the report. Session check-in authorization/windows, email verification/reset on email changes, local reminder scheduling, no-show expiration, and automatic report-triggered moderation blocks still require feature services. No background process changes session states merely because time passes.
 
 ## Decisions still pending
 
 - UCR ownership verification and remediation of blank emails on existing accounts; mobile email login and nonblank case-insensitive email uniqueness are implemented.
 - Proposed in the Study Circles PR (confirm in review): the one-active/upcoming-session limit applies to hosting only; the creator takes a capacity slot; clock-driven transitions; leave/rejoin while there is room. See "Study Circles" above.
 - Session check-in windows, duplicate check-ins, and no-show behavior.
-- Automatic restriction thresholds/duration, moderation retention, photo provider, and any revisions to the conservative deletion policy.
+- Proposed in the spot-map PR: the photo rules in "Geotagged spot photos" above. Still pending: the production photo host.
+- Automatic restriction thresholds/duration, moderation retention, and any revisions to the conservative deletion policy.
 
 ## Verification
 

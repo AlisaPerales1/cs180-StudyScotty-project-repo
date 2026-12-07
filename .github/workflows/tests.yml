@@ -1,0 +1,78 @@
+# Runs every backend and mobile test on each push and pull request. Open a run
+# in the repository's Actions tab to see a pass/fail table for every test.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Django)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Local-development settings: SQLite and the built-in debug secret.
+      DJANGO_DEBUG: "true"
+      DATABASE_URL: ""
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Django checks
+        run: |
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+      - name: Run tests
+        run: |
+          set -o pipefail
+          python manage.py test -v 2 2>&1 | tee ../backend-tests.txt
+      - name: Results table
+        if: always()
+        run: python ../scripts/ci_test_summary.py django ../backend-tests.txt >> "$GITHUB_STEP_SUMMARY"
+
+  mobile:
+    name: Mobile (Jest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Run tests
+        run: npx jest --ci --json --outputFile=../mobile-tests.json
+      - name: Results table
+        if: always()
+        run: python3 ../scripts/ci_test_summary.py jest ../mobile-tests.json >> "$GITHUB_STEP_SUMMARY"
+
+  catalog:
+    name: Test catalog is up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check docs/testing.md
+        run: python3 scripts/test_catalog.py --check

@@ -44,6 +44,11 @@ export const BUSYNESS_LEVELS = [
   { value: 'packed', label: 'Packed' },
 ];
 
+/** Colors for each level, shared by the busyness card and the map pins. */
+export const BUSYNESS_COLORS = { empty: '#1e7d4f', some_seats: '#b7791f', packed: '#c0392b' };
+/** Pins and badges for spots with no current report. */
+export const UNKNOWN_BUSYNESS_COLOR = '#8a96a3';
+
 /** @param {BusynessLevel} level */
 export function busynessLabel(level) {
   return BUSYNESS_LEVELS.find((item) => item.value === level)?.label ?? 'Unknown';

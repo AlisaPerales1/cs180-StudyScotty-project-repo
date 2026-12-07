@@ -21,7 +21,7 @@ Django admin is available separately at `/admin/` and uses Django session authen
 
 ## Reserved feature prefixes
 
-These URL includes define feature ownership. Accounts implements signup/login, retained Google routes, and `me/`; spots implements reviews, favorites, busyness check-ins, and read-only hours; study_sessions implements Study Circles (hosting, listing, joining, leaving, and host cancellation); moderation implements the account actions below; other feature endpoints remain pending:
+These URL includes define feature ownership. Accounts implements signup/login, retained Google routes, and `me/`; spots implements the read-only spot map list/detail (with current busyness for pin colors), geotagged photos, reviews, favorites, busyness check-ins, and read-only hours; study_sessions implements Study Circles (hosting, listing, joining, leaving, and host cancellation); moderation implements the account actions below; other feature endpoints remain pending:
 
 | Prefix | Owner app | Scope |
 | --- | --- | --- |
@@ -318,6 +318,118 @@ that field's error. Deleting a review is not implemented.
 | 405 | Unsupported method (PUT, PATCH, DELETE). |
 | 415 | Request body is not JSON. |
 
+## Spot map (list and detail)
+
+Paths are relative to `/api/v1/spots/`. Both routes are read-only (other
+methods return 405) and need an authenticated, active, unrestricted account
+(401 when logged out, 403 when disabled/restricted). Creating and editing spots
+is not part of this section.
+
+### GET `""` (list)
+
+Returns every spot for the discovery map and list, sorted by name, with the
+standard pagination (`count`, `next`, `previous`, `results`; 20 per page). The
+mobile app follows `next` to collect every page.
+
+```json
+{
+  "count": 8,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 1,
+      "name": "Rivera Library",
+      "description": "Main campus library with group study rooms.",
+      "latitude": "33.974100",
+      "longitude": "-117.328200",
+      "noise_level": "quiet",
+      "has_outlets": true,
+      "has_wifi": true,
+      "is_indoor": true,
+      "is_group_friendly": true,
+      "hours_status": "unknown",
+      "busyness_level": "packed",
+      "busyness_reported_at": "2026-12-06T17:55:00Z"
+    }
+  ]
+}
+```
+
+Coordinates are decimal strings. `noise_level` and the four feature booleans
+are `null` when unknown. `busyness_level` and `busyness_reported_at` come from
+the latest unexpired busyness report (the same report that
+`{spot_id}/busyness/` calls the current level) and are `null` when there is
+none; the app colors map pins with them (empty green, some seats amber, packed
+red, unknown gray). They appear only in the list, not the detail.
+
+Optional filters, combined with AND:
+
+| Query | Values |
+| --- | --- |
+| `noise_level` | `quiet`, `moderate`, `loud` |
+| `has_outlets`, `has_wifi`, `is_indoor`, `is_group_friendly` | `true`, `false` (unknown values match neither) |
+
+An invalid value returns 400 with field errors, for example
+`{"noise_level": ["Use quiet, moderate, or loud."], "has_wifi": ["Use true or false."]}`.
+Other query keys are ignored.
+
+### GET `{spot_id}/` (detail)
+
+Returns the list fields plus `location_details`, `timezone`, and
+`opening_hours` (same rules and ordering as the hours route below). An unknown
+spot returns 404.
+
+## Geotagged spot photos
+
+Paths are relative to `/api/v1/spots/`. Same account rules as the spot map
+(401 logged out, 403 disabled/restricted); an unknown `{spot_id}` returns 404.
+The rules below are proposed for PR review.
+
+| Method/path | Result |
+| --- | --- |
+| GET `{spot_id}/photos/` | 200, the spot's photos, newest first, paginated (20). |
+| POST `{spot_id}/photos/` | 201 with the photo. `multipart/form-data` only (415 otherwise). |
+| DELETE `{spot_id}/photos/{photo_id}/` | 204. The uploader or staff only (403 `{"detail": "You can only delete your own photos."}`); 404 for a photo of another spot. |
+
+POST fields (form text, so numbers are sent as text):
+
+| Field | Rules |
+| --- | --- |
+| `photo` | Required file, JPEG or PNG (checked by content, not name), at most 5 MB. |
+| `caption` | Optional, up to 250 characters, trimmed. |
+| `latitude`, `longitude` | Required: where the phone was when the photo was taken. |
+| `accuracy` | Optional GPS accuracy in meters (same allowance as busyness check-ins). |
+
+The photo must be taken within the check-in radius of the spot, using the
+shared proximity check. Otherwise 400:
+`{"location": ["You are about 812 m from this spot. Move within 100 m to add a photo."]}`.
+A wrong file type returns `{"photo": ["Upload a JPEG or PNG photo."]}`; a large
+one `{"photo": ["Photos must be 5 MB or smaller."]}`. Unknown fields return
+`"Unknown field."`.
+
+Photo object:
+
+```json
+{
+  "id": 3,
+  "spot": 1,
+  "url": "http://192.168.86.97:8000/media/spot_photos/1/1d67...a.jpg",
+  "caption": "Window seats on the 2nd floor",
+  "latitude": "33.974150",
+  "longitude": "-117.328200",
+  "distance_meters": 6,
+  "uploader": {"username": "scotty"},
+  "is_mine": true,
+  "created_at": "2026-12-06T18:00:00Z"
+}
+```
+
+`url` is absolute, built from the request's host. `distance_meters` is how far
+from the spot's pin the photo was taken (`null` for photos stored before
+geotagging). Image files under `/media/` need no login and are served by Django
+only while `DEBUG` is on; a deployment needs a separate file host.
+
 ## Spot favorites, busyness, and hours
 
 Paths are relative to `/api/v1/spots/`. The same rules as spot reviews apply:
@@ -329,8 +441,8 @@ session-authenticated writes require CSRF, and an unknown `{spot_id}` returns
 The favorite owner, reporter, spot, and all timestamps come from the URL, the
 authenticated user, and the server clock, never from the body.
 
-Spot list/detail routes (`""` and `{spot_id}/`) are reserved for the spot map
-feature and are not part of this section.
+Spot list/detail routes (`""` and `{spot_id}/`) are described in "Spot map"
+above.
 
 ### Favorites
 
@@ -431,8 +543,7 @@ time, using the rules in `docs/database.md`. Setting hours belongs to spot
 creation and is not part of this endpoint.
 
 The mobile adapters `api/favorites.js` and `api/busyness.js` use these
-routes. The app does not call the hours route yet: spot details and hours still
-come from the mobile spot fixtures until the spot list/detail routes exist.
+routes. The app reads hours from the spot detail route instead of this one.
 
 ## Study Circles (study sessions)
 

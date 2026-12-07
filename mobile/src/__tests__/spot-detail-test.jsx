@@ -24,6 +24,7 @@ jest.mock('../api/favorites', () => ({
 jest.mock('../lib/checkin', () => ({ checkInAtSpot: jest.fn() }));
 // Covered by its own tests in study-circles-test.jsx.
 jest.mock('../components/SpotSessionsCard', () => () => null);
+jest.mock('../components/SpotPhotosCard', () => () => null);
 jest.mock('../lib/reminders', () => ({
   REMINDER_LEAD_MINUTES: 15,
   remindersSupported: true,

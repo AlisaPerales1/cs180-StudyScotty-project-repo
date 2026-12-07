@@ -8,7 +8,7 @@
  */
 
 import { apiGet, apiPost } from './client';
-import { MOCK_SPOTS } from './spots';
+import { getSpot } from './spots';
 
 /**
  * @typedef {{ username: string, first_name: string, last_name: string }} ReviewAuthor
@@ -41,14 +41,12 @@ export const RATING_MAX = 5;
 export const COMMENT_MAX_LENGTH = 1000;
 
 /**
- * Spot name for the screen title. The spots endpoints are not implemented yet,
- * so this still reads the mock spot list in ./spots.
+ * Spot name for the screen title.
  * @param {number} spotId
  * @returns {Promise<SpotSummary>}
  */
 export async function getSpotSummary(spotId) {
-  const spot = MOCK_SPOTS.find((item) => item.id === spotId);
-  if (!spot) throw new Error('Spot not found');
+  const spot = await getSpot(spotId);
   return { id: spot.id, name: spot.name };
 }
 

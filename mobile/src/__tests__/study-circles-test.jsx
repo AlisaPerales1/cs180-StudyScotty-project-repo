@@ -144,11 +144,37 @@ describe('session page', () => {
 });
 
 describe('host form', () => {
+  beforeEach(() => {
+    apiGet.mockResolvedValue(page([
+      { id: 1, name: 'Rivera Library', latitude: '33.974100', longitude: '-117.328200' },
+      { id: 2, name: 'Orbach Science Library', latitude: '33.974500', longitude: '-117.325600' },
+    ]));
+  });
+
+  it('lists spots from the server', async () => {
+    await render(<NewSessionScreen />);
+
+    expect(await screen.findByText('Orbach Science Library')).toBeOnTheScreen();
+    expect(apiGet).toHaveBeenCalledWith('spots/');
+  });
+
+  it('ignores a preset spot that does not exist', async () => {
+    mockParams = { spot: '99' };
+    await render(<NewSessionScreen />);
+    await screen.findByText('Rivera Library');
+    await fireEvent.changeText(screen.getByLabelText('Course code'), 'CS 180');
+    await fireEvent.press(screen.getByText('Create session'));
+
+    expect(screen.getByText('Choose a spot.')).toBeOnTheScreen();
+    expect(apiPost).not.toHaveBeenCalled();
+  });
+
   it('creates a session with the chosen spot, course, time, and size', async () => {
     mockParams = { spot: '2' };
     apiPost.mockResolvedValue(session({ id: 12 }));
 
     await render(<NewSessionScreen />);
+    expect((await screen.findByText('Orbach Science Library'))).toBeOnTheScreen();
     await fireEvent.changeText(screen.getByLabelText('Course code'), ' cs180 ');
     await fireEvent.press(screen.getByText('In 30 min'));
     await fireEvent.press(screen.getByText('2 hr'));

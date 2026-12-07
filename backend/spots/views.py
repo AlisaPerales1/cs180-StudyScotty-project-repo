@@ -2,21 +2,31 @@ from django.db import transaction
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
-from rest_framework.exceptions import NotFound
-from rest_framework.parsers import JSONParser
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from moderation.permissions import IsUnrestrictedUser
-from .models import Favorite, Review, Spot
+from .models import Favorite, Review, Spot, SpotPhoto
 from .serializers import (
     BusynessCheckInSerializer,
     BusynessReportSerializer,
     FavoriteSerializer,
     ReviewSerializer,
+    SpotDetailSerializer,
     SpotHoursSerializer,
+    SpotMapSerializer,
+    SpotPhotoSerializer,
+    SpotPhotoUploadSerializer,
 )
-from .services import busyness_summary, create_busyness_report
+from .services import (
+    busyness_summary,
+    create_busyness_report,
+    create_spot_photo,
+    delete_spot_photo,
+    with_current_busyness,
+)
 
 
 class SpotScopedMixin:
@@ -161,3 +171,79 @@ class SpotHoursView(SpotScopedMixin, APIView):
 
     def get(self, request, spot_id):
         return Response(SpotHoursSerializer(self.spot).data)
+
+
+SPOT_BOOLEAN_FILTERS = ("has_outlets", "has_wifi", "is_indoor", "is_group_friendly")
+BOOLEAN_QUERY_VALUES = {"true": True, "false": False}
+
+
+class SpotListView(generics.ListAPIView):
+    """GET spots for the map and list, optionally filtered by their features."""
+
+    serializer_class = SpotMapSerializer
+    permission_classes = [IsUnrestrictedUser]
+
+    def get_queryset(self):
+        params = self.request.query_params
+        spots = with_current_busyness(Spot.objects.order_by("name", "pk"))
+        errors = {}
+        noise = params.get("noise_level")
+        if noise is not None:
+            if noise in Spot.NoiseLevel.values:
+                spots = spots.filter(noise_level=noise)
+            else:
+                errors["noise_level"] = ["Use quiet, moderate, or loud."]
+        for field in SPOT_BOOLEAN_FILTERS:
+            value = params.get(field)
+            if value is None:
+                continue
+            if value in BOOLEAN_QUERY_VALUES:
+                spots = spots.filter(**{field: BOOLEAN_QUERY_VALUES[value]})
+            else:
+                errors[field] = ["Use true or false."]
+        if errors:
+            raise ValidationError(errors)
+        return spots
+
+
+class SpotDetailView(generics.RetrieveAPIView):
+    """GET one spot with its location, features, and weekly hours."""
+
+    queryset = Spot.objects.all()
+    serializer_class = SpotDetailSerializer
+    permission_classes = [IsUnrestrictedUser]
+    lookup_url_kwarg = "spot_id"
+
+
+class SpotPhotosView(SpotScopedMixin, generics.ListCreateAPIView):
+    """GET a spot's photos, newest first; POST a geotagged photo taken at the spot."""
+
+    serializer_class = SpotPhotoSerializer
+    permission_classes = [IsUnrestrictedUser]
+    parser_classes = [MultiPartParser]
+
+    def get_queryset(self):
+        return (SpotPhoto.objects.filter(spot=self.spot)
+                .select_related("spot", "uploader").order_by("-created_at", "-id"))
+
+    def create(self, request, *args, **kwargs):
+        upload = SpotPhotoUploadSerializer(data=request.data)
+        upload.is_valid(raise_exception=True)
+        photo = create_spot_photo(spot=self.spot, uploader=request.user, **upload.validated_data)
+        data = SpotPhotoSerializer(photo, context=self.get_serializer_context()).data
+        return Response(data, status=status.HTTP_201_CREATED)
+
+
+class SpotPhotoDetailView(SpotScopedMixin, APIView):
+    """DELETE a photo: its uploader or staff only."""
+
+    permission_classes = [IsUnrestrictedUser]
+    http_method_names = ["delete", "options"]
+
+    @transaction.atomic
+    def delete(self, request, spot_id, photo_id):
+        photo = get_object_or_404(SpotPhoto.objects.select_for_update(), pk=photo_id, spot=self.spot)
+        if photo.uploader_id != request.user.pk and not request.user.is_staff:
+            return Response({"detail": "You can only delete your own photos."}, status=status.HTTP_403_FORBIDDEN)
+        delete_spot_photo(photo)
+        return Response(status=status.HTTP_204_NO_CONTENT)
